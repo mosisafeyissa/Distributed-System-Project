@@ -1,0 +1,12 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+
+[tool.pytest.ini_options]
+markers = [
+    "req(id): links test to an SRS/LLD requirement ID",
+    "tier2: Tier 2 optional work",
+]
