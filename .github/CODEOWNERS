@@ -1,0 +1,20 @@
+# Component ownership (replace @dev-a, @dev-b, @dev-c with GitHub handles)
+# Dev A: platform & security (gateway, deployment, auth)
+# Dev B: matching & tooling (platform library, matching, QA/harness)
+# Dev C: ledger & shipments (escrow, shipment-event)
+
+*                       @mosisafeyissa
+/libs/platform/         @dev-b
+/services/auth/         @dev-a
+/services/matching/     @dev-b
+/services/shipment-event/ @dev-c
+/services/escrow/       @dev-c
+/services/edge-auth/    @dev-a
+/infra/gateway/         @dev-a
+/infra/compose/         @dev-a
+/infra/config/          @dev-a
+/infra/observability/   @dev-a
+/contracts/             @dev-a @dev-b @dev-c
+/tests/                 @dev-b
+/experiments/           @dev-b
+/results/               @dev-b
