@@ -102,7 +102,9 @@ def test_account_constraints(ledger_db):
         )
         assert cursor.fetchone() == ("character", 3)
 
-    faucet = Account.objects.create(kind="FAUCET", owner_id=None, currency="USD", balance_minor=None)
+    faucet = Account.objects.create(
+        kind="FAUCET", owner_id=None, currency="USD", balance_minor=None
+    )
     assert faucet.balance_minor is None
 
     with pytest.raises(IntegrityError), transaction.atomic():
@@ -133,7 +135,9 @@ def test_hold_and_settlement_constraints(ledger_db):
     assert default_commission_bps(None) == 0
 
     shipper = uuid4()
-    hold_acct = Account.objects.create(kind="HOLD", owner_id=shipper, currency="USD", balance_minor=1000)
+    hold_acct = Account.objects.create(
+        kind="HOLD", owner_id=shipper, currency="USD", balance_minor=1000
+    )
 
     for bad_kwargs in (
         {"amount_minor": 0, "status": "HELD"},
@@ -336,7 +340,9 @@ def test_reconciliation_mismatch_uniqueness(ledger_db):
     mismatch.resolved_at = timezone.now()
     mismatch.save(update_fields=["status", "resolved_at"])
 
-    second = ReconciliationMismatch.objects.create(kind="BALANCE_DRIFT", status="OPEN", account=acct)
+    second = ReconciliationMismatch.objects.create(
+        kind="BALANCE_DRIFT", status="OPEN", account=acct
+    )
     assert second.status == "OPEN"
 
 

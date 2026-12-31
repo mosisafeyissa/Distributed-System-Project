@@ -198,9 +198,10 @@ def test_listener_guards_enforce_route_and_role_separation(monkeypatch, tmp_path
         assert internal_guard.spec.port == 9000
         assert internal_guard.spec.route_prefix == "/internal/v1/"
 
-        assert public_guard.check_request("/api/v1/escrow/holds", f"Bearer {user_token}")["roles"] == [
-            "SHIPPER"
-        ]
+        assert (
+            public_guard.check_request("/api/v1/escrow/holds", f"Bearer {user_token}")["roles"]
+            == ["SHIPPER"]
+        )
         with pytest.raises(PlatformError) as exc:
             public_guard.check_request("/internal/v1/holds", f"Bearer {service_token}")
         assert exc.value.status_code == 404
@@ -361,9 +362,6 @@ def test_escrow_health_and_ready_endpoints(monkeypatch, tmp_path):
         )
         django.setup()
 
-    urls_mod = importlib.import_module("freight_escrow.urls")
-    client = Client()
-
     class _FakeCursor:
         def execute(self, sql):
             assert sql == "SELECT 1"
@@ -378,9 +376,16 @@ def test_escrow_health_and_ready_endpoints(monkeypatch, tmp_path):
     monkeypatch.setattr(connection, "cursor", _fake_cursor)
 
     with override_settings(
+        INSTALLED_APPS=settings_mod.INSTALLED_APPS,
+        MIDDLEWARE=settings_mod.MIDDLEWARE,
+        FREIGHT_TOKEN_VERIFIER=settings_mod.FREIGHT_TOKEN_VERIFIER,
+        FREIGHT_INTERNAL_TOKEN_VERIFIER=settings_mod.FREIGHT_INTERNAL_TOKEN_VERIFIER,
         ROOT_URLCONF="freight_escrow.urls",
         ALLOWED_HOSTS=["testserver", "localhost"],
     ):
+        urls_mod = importlib.import_module("freight_escrow.urls")
+        client = Client()
+
         health_resp = client.get("/health")
         assert health_resp.status_code == 200
         assert health_resp.json() == {"status": "ok"}

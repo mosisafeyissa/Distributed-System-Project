@@ -273,10 +273,16 @@ def test_e1_idempotency_replay_mismatch_and_validation(e1_env):
     load_id = uuid4()
 
     r1 = _post_hold(
-        client, token, {"loadId": str(load_id), "amountMinor": 1_200}, idempotency_key="idem-replay-1"
+        client,
+        token,
+        {"loadId": str(load_id), "amountMinor": 1_200},
+        idempotency_key="idem-replay-1",
     )
     r2 = _post_hold(
-        client, token, {"loadId": str(load_id), "amountMinor": 1_200}, idempotency_key="idem-replay-1"
+        client,
+        token,
+        {"loadId": str(load_id), "amountMinor": 1_200},
+        idempotency_key="idem-replay-1",
     )
     assert r1.status_code == 201
     assert r2.status_code == 201
@@ -294,7 +300,10 @@ def test_e1_idempotency_replay_mismatch_and_validation(e1_env):
     )
     assert mismatch.status_code == 422
 
-    assert _post_hold(client, token, {"loadId": str(uuid4()), "amountMinor": 100}).status_code == 400
+    assert (
+        _post_hold(client, token, {"loadId": str(uuid4()), "amountMinor": 100}).status_code
+        == 400
+    )
     assert (
         _post_hold(
             client, token, {"loadId": str(uuid4()), "amountMinor": 100}, idempotency_key="short"

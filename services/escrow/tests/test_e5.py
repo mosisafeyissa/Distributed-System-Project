@@ -264,7 +264,9 @@ def test_e5_allowed_and_rejected_roles(e5_env):
 
     svc_token = e5_env["sign"]("matching-service", "SERVICE")
     assert (
-        _post_topup(client, svc_token, {"amountMinor": 1_000}, idempotency_key="idem-svc-deny").status_code
+        _post_topup(
+            client, svc_token, {"amountMinor": 1_000}, idempotency_key="idem-svc-deny"
+        ).status_code
         == 403
     )
 
@@ -349,7 +351,9 @@ def test_e5_validation_idempotency_and_currency_enforcement(e5_env):
     usd_actor = uuid4()
     Account.objects.create(kind="WALLET", owner_id=usd_actor, currency="USD", balance_minor=0)
     usd_token = e5_env["sign"](str(usd_actor), "SHIPPER")
-    cur_resp = _post_topup(client, usd_token, {"amountMinor": 500}, idempotency_key="idem-usd-reject")
+    cur_resp = _post_topup(
+        client, usd_token, {"amountMinor": 500}, idempotency_key="idem-usd-reject"
+    )
     assert cur_resp.status_code == 409
     assert cur_resp.json()["error"] == "CURRENCY_MISMATCH"
 
@@ -392,7 +396,9 @@ def test_e5_concurrent_topups_on_new_wallet(e5_env):
     assert len(txn_ids) == 4
     assert LedgerEntry.objects.filter(txn_id__in=txn_ids, entry_type="TOPUP").count() == 8
     for tid in txn_ids:
-        assert sum(LedgerEntry.objects.filter(txn_id=tid).values_list("amount_minor", flat=True)) == 0
+        assert (
+            sum(LedgerEntry.objects.filter(txn_id=tid).values_list("amount_minor", flat=True)) == 0
+        )
     faucet = Account.objects.get(kind="FAUCET", currency="ETB")
     assert faucet.balance_minor is None
 
