@@ -1,10 +1,63 @@
 from uuid import UUID, uuid4
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connections, transaction
 from freight_platform.correlation import get_correlation_id
 from freight_platform.errors import PlatformError
 
 from .models import Account, Hold, LedgerEntry
+
+TOPUP_CURRENCY = "ETB"
+
+
+def topup_wallet(*, owner_id: UUID, amount_minor: int) -> tuple[Account, LedgerEntry]:
+    """Atomically credit a user's ETB WALLET from the ETB FAUCET without locking FAUCET."""
+    with connections["default"].cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO accounts "
+            "(id, kind, owner_id, currency, balance_minor, version, created_at) "
+            "VALUES (%s, 'WALLET', %s, %s, 0, 1, CURRENT_TIMESTAMP) "
+            "ON CONFLICT (owner_id) WHERE kind = 'WALLET' DO NOTHING",
+            [str(uuid4()), str(owner_id), TOPUP_CURRENCY],
+        )
+        cursor.execute(
+            "INSERT INTO accounts "
+            "(id, kind, owner_id, currency, balance_minor, version, created_at) "
+            "VALUES (%s, 'FAUCET', NULL, %s, NULL, 1, CURRENT_TIMESTAMP) "
+            "ON CONFLICT (currency) WHERE kind = 'FAUCET' DO NOTHING",
+            [str(uuid4()), TOPUP_CURRENCY],
+        )
+
+    wallet = Account.objects.select_for_update().get(kind="WALLET", owner_id=owner_id)
+    if wallet.currency != TOPUP_CURRENCY:
+        raise PlatformError("CURRENCY_MISMATCH", "Wallet currency must be ETB", 409)
+
+    faucet = Account.objects.get(kind="FAUCET", currency=TOPUP_CURRENCY)
+
+    wallet.balance_minor += amount_minor
+    wallet.version += 1
+    wallet.save(update_fields=["balance_minor", "version"])
+
+    txn_id = uuid4()
+    correlation_id = get_correlation_id() or str(uuid4())
+    entries = LedgerEntry.objects.bulk_create(
+        [
+            LedgerEntry(
+                txn_id=txn_id,
+                account=faucet,
+                amount_minor=-amount_minor,
+                entry_type="TOPUP",
+                correlation_id=correlation_id,
+            ),
+            LedgerEntry(
+                txn_id=txn_id,
+                account=wallet,
+                amount_minor=amount_minor,
+                entry_type="TOPUP",
+                correlation_id=correlation_id,
+            ),
+        ]
+    )
+    return wallet, entries[1]
 
 
 def create_hold(*, shipper_id: UUID, load_id: UUID, amount_minor: int) -> Hold:

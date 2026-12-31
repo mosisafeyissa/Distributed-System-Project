@@ -1,7 +1,13 @@
 import os
 
 from .auth import build_verifiers, principal_from_claims
-from .config import database_port, required, secret
+from .config import (
+    allow_synthetic_topup,
+    database_port,
+    max_topup_minor,
+    required,
+    secret,
+)
 
 SECRET_KEY = secret("ESCROW_DJANGO_SECRET_FILE")
 DEBUG = False
@@ -34,6 +40,10 @@ FREIGHT_JWKS_CACHE, FREIGHT_TOKEN_VERIFIER, FREIGHT_INTERNAL_TOKEN_VERIFIER = bu
     FREIGHT_JWKS_URL
 )
 FREIGHT_TOKEN_PRINCIPAL_FACTORY = principal_from_claims
+
+FREIGHT_ENV = os.environ.get("FREIGHT_ENV", "development").strip() or "development"
+ALLOW_SYNTHETIC_TOPUP = allow_synthetic_topup()
+ESCROW_MAX_TOPUP_MINOR = max_topup_minor(required_when_enabled=ALLOW_SYNTHETIC_TOPUP)
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["freight_platform.authentication.BearerAuthentication"],

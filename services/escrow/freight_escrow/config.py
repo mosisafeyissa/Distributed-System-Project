@@ -41,3 +41,30 @@ def secret(name):
         raise ImproperlyConfigured(
             f"{name} must point to a readable, private, nonempty file"
         ) from None
+
+
+def allow_synthetic_topup() -> bool:
+    raw = os.environ.get("ALLOW_SYNTHETIC_TOPUP", "false").strip().lower()
+    if raw == "true":
+        return True
+    if raw in ("", "false"):
+        return False
+    raise ImproperlyConfigured("ALLOW_SYNTHETIC_TOPUP must be true or false")
+
+
+def max_topup_minor(*, required_when_enabled: bool) -> int | None:
+    raw = os.environ.get("ESCROW_MAX_TOPUP_MINOR", "").strip()
+    if not raw:
+        if required_when_enabled:
+            raise ImproperlyConfigured(
+                "ESCROW_MAX_TOPUP_MINOR is required when ALLOW_SYNTHETIC_TOPUP=true"
+            )
+        return None
+    if not raw.isascii() or not raw.isdecimal():
+        raise ImproperlyConfigured("ESCROW_MAX_TOPUP_MINOR must be a positive integer")
+    value = int(raw)
+    if not 1 <= value <= 2**63 - 1:
+        raise ImproperlyConfigured(
+            "ESCROW_MAX_TOPUP_MINOR must be between 1 and 9223372036854775807"
+        )
+    return value
