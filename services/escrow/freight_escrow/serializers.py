@@ -67,6 +67,15 @@ def parse_create_hold_payload(data) -> tuple[UUID, int]:
     return load_id, amount_minor
 
 
+def parse_uuid(value, field_name: str) -> UUID:
+    if not isinstance(value, str) or not value.strip():
+        raise PlatformError("VALIDATION_ERROR", f"{field_name} must be a valid UUID", 400)
+    try:
+        return UUID(value)
+    except ValueError:
+        raise PlatformError("VALIDATION_ERROR", f"{field_name} must be a valid UUID", 400) from None
+
+
 def serialize_hold(hold: Hold) -> dict:
     return {
         "holdId": str(hold.id),
@@ -77,4 +86,13 @@ def serialize_hold(hold: Hold) -> dict:
         "currency": hold.currency,
         "status": hold.status,
         "createdAt": hold.created_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+    }
+
+
+def serialize_hold_read(hold: Hold) -> dict:
+    return {
+        "holdId": str(hold.id),
+        "shipperId": str(hold.shipper_id),
+        "amountMinor": hold.amount_minor,
+        "status": hold.status,
     }

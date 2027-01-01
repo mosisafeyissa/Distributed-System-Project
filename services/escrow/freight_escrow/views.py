@@ -10,14 +10,18 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .ledger import create_hold, topup_wallet
+from .models import Hold
 from .serializers import (
     parse_create_hold_payload,
     parse_topup_payload,
+    parse_uuid,
     serialize_hold,
+    serialize_hold_read,
     serialize_topup,
 )
 
 TOPUP_ALLOWED_ROLES = frozenset({"SHIPPER", "TRUCK_OWNER", "BROKER"})
+HOLD_READ_ALLOWED_ROLES = frozenset({"SHIPPER", "FINANCE_OFFICER"})
 
 
 def authorize_hold_create(request) -> bool:
@@ -39,11 +43,29 @@ def authorize_wallet_topup(request) -> bool:
     return actor_id is not None and role in TOPUP_ALLOWED_ROLES
 
 
+def _get_authorized_hold(request, **lookup) -> Hold:
+    actor_id, role = actor_identity(request)
+    if actor_id is None or role not in HOLD_READ_ALLOWED_ROLES:
+        raise PlatformError("PERMISSION_DENIED", "Permission denied", 403)
+    filters = dict(lookup)
+    if role == "SHIPPER":
+        filters["shipper_id"] = actor_id
+    hold = Hold.objects.filter(**filters).first()
+    if hold is None:
+        raise PlatformError("HOLD_NOT_FOUND", "Hold not found", 404)
+    return hold
+
+
 @audit_action("HOLD_CREATE", "hold")
 class HoldCreateView(APIView):
     authentication_classes = [BearerAuthentication]
     permission_classes = [IsAuthenticated]
     renderer_classes = [JSONRenderer]
+
+    def get(self, request):
+        load_id = parse_uuid(request.query_params.get("loadId"), "loadId")
+        hold = _get_authorized_hold(request, load_id=load_id)
+        return Response(serialize_hold_read(hold), status=200)
 
     @idempotent(authorize=authorize_hold_create)
     @audited
@@ -53,6 +75,17 @@ class HoldCreateView(APIView):
         hold = create_hold(shipper_id=shipper_id, load_id=load_id, amount_minor=amount_minor)
         set_audit_resource(request, hold.id)
         return Response(serialize_hold(hold), status=201)
+
+
+class HoldDetailView(APIView):
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    renderer_classes = [JSONRenderer]
+
+    def get(self, request, hold_id: str):
+        parsed_hold_id = parse_uuid(hold_id, "holdId")
+        hold = _get_authorized_hold(request, pk=parsed_hold_id)
+        return Response(serialize_hold_read(hold), status=200)
 
 
 @audit_action("WALLET_TOPUP", "account")

@@ -4,12 +4,13 @@ from django.urls import path
 from freight_platform.health import health_urlpatterns
 from freight_platform.lifecycle import SharedShutdownState
 
-from .views import HoldCreateView, WalletTopupView
+from .views import HoldCreateView, HoldDetailView, WalletTopupView
 
 shutdown = SharedShutdownState(os.getenv("ESCROW_SHUTDOWN_FILE"))
 urlpatterns = [
     *health_urlpatterns(shutdown),
     path("api/v1/escrow/holds", HoldCreateView.as_view(), name="escrow-holds"),
+    path("api/v1/escrow/holds/<str:hold_id>", HoldDetailView.as_view(), name="escrow-hold-detail"),
     path(
         "api/v1/escrow/wallets/me/topups",
         WalletTopupView.as_view(),
