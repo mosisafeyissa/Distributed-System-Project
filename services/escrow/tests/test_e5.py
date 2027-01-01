@@ -1,7 +1,6 @@
 """PostgreSQL-backed tests for E5 (POST /api/v1/escrow/wallets/me/topups)."""
 
 import json
-import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -11,6 +10,8 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+
+from conftest import require_ledger_db_dsn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -64,9 +65,6 @@ def _generate_jwks_and_signers():
 
 @pytest.fixture(scope="module")
 def e5_env(tmp_path_factory):
-    dsn = os.getenv("FREIGHT_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("Set FREIGHT_TEST_POSTGRES_DSN to a disposable ledger_db")
     import django
     import psycopg2
     from django.apps import apps
@@ -76,11 +74,8 @@ def e5_env(tmp_path_factory):
     from django.db.migrations.recorder import MigrationRecorder
     from django.db.utils import ConnectionHandler
     from django.test import override_settings
-    from psycopg2.extensions import parse_dsn
 
-    params = parse_dsn(dsn)
-    if params.get("dbname") != "ledger_db":
-        pytest.skip("Escrow E5 tests require a disposable ledger_db")
+    dsn, params = require_ledger_db_dsn()
 
     directory = tmp_path_factory.mktemp("escrow-e5")
     db_secret = _write_private(directory / "db.secret", token_urlsafe(32))
@@ -116,6 +111,9 @@ def e5_env(tmp_path_factory):
         overrides["FREIGHT_TOKEN_VERIFIER"] = pub_v
         overrides["FREIGHT_INTERNAL_TOKEN_VERIFIER"] = int_v
         overrides["ALLOWED_HOSTS"] = ["testserver", "localhost"]
+        overrides["FREIGHT_ENV"] = "lab"
+        overrides["ALLOW_SYNTHETIC_TOPUP"] = True
+        overrides["ESCROW_MAX_TOPUP_MINOR"] = 100_000
 
         db = config.DATABASES["default"].copy()
         db.update(
@@ -298,8 +296,18 @@ def test_e5_validation_idempotency_and_currency_enforcement(e5_env):
     token = e5_env["sign"](str(actor), "SHIPPER")
     client = Client()
 
+    malformed = client.post(
+        "/api/v1/escrow/wallets/me/topups",
+        data="{bad-json",
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {token}",
+        HTTP_IDEMPOTENCY_KEY="idem-e5-malformed-1",
+    )
+    assert malformed.status_code == 400
+
     for idx, bad_body in enumerate(
         [
+            {},
             {"amountMinor": 0},
             {"amountMinor": -100},
             {"amountMinor": True},
@@ -311,7 +319,7 @@ def test_e5_validation_idempotency_and_currency_enforcement(e5_env):
         ]
     ):
         resp = _post_topup(client, token, bad_body, idempotency_key=f"idem-e5-bad-{idx}")
-        assert resp.status_code == 400
+        assert resp.status_code == 422
         assert resp.json()["error"] == "VALIDATION_ERROR"
 
     assert _post_topup(client, token, {"amountMinor": 500}).status_code == 400

@@ -68,3 +68,18 @@ def max_topup_minor(*, required_when_enabled: bool) -> int | None:
             "ESCROW_MAX_TOPUP_MINOR must be between 1 and 9223372036854775807"
         )
     return value
+
+
+DEFAULT_HOLD_TTL_SECONDS = 86400
+
+
+def hold_ttl_seconds() -> int:
+    raw = os.environ.get("ESCROW_HOLD_TTL_SECONDS", "").strip()
+    if not raw:
+        return DEFAULT_HOLD_TTL_SECONDS
+    if not raw.isascii() or not raw.isdecimal():
+        raise ImproperlyConfigured("ESCROW_HOLD_TTL_SECONDS must be a positive integer")
+    value = int(raw)
+    if value < 1:
+        raise ImproperlyConfigured("ESCROW_HOLD_TTL_SECONDS must be a positive integer")
+    return value

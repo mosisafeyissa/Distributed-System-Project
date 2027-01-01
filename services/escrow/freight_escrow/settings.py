@@ -4,6 +4,7 @@ from .auth import build_verifiers, principal_from_claims
 from .config import (
     allow_synthetic_topup,
     database_port,
+    hold_ttl_seconds,
     max_topup_minor,
     required,
     secret,
@@ -44,6 +45,7 @@ FREIGHT_TOKEN_PRINCIPAL_FACTORY = principal_from_claims
 FREIGHT_ENV = os.environ.get("FREIGHT_ENV", "development").strip() or "development"
 ALLOW_SYNTHETIC_TOPUP = allow_synthetic_topup()
 ESCROW_MAX_TOPUP_MINOR = max_topup_minor(required_when_enabled=ALLOW_SYNTHETIC_TOPUP)
+ESCROW_HOLD_TTL_SECONDS = hold_ttl_seconds()
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["freight_platform.authentication.BearerAuthentication"],

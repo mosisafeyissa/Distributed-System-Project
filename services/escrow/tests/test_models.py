@@ -1,12 +1,13 @@
 """PostgreSQL-backed tests for Escrow domain models, DB invariants, and runtime permissions."""
 
-import os
 import sys
 from pathlib import Path
 from secrets import token_urlsafe
 from uuid import uuid4
 
 import pytest
+
+from conftest import require_ledger_db_dsn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -19,9 +20,6 @@ def _write_private(path: Path, value: str) -> Path:
 
 @pytest.fixture(scope="module")
 def ledger_db(tmp_path_factory):
-    dsn = os.getenv("FREIGHT_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("Set FREIGHT_TEST_POSTGRES_DSN to a disposable ledger_db")
     import django
     import psycopg2
     from django.apps import apps
@@ -31,11 +29,8 @@ def ledger_db(tmp_path_factory):
     from django.db.migrations.recorder import MigrationRecorder
     from django.db.utils import ConnectionHandler
     from django.test import override_settings
-    from psycopg2.extensions import parse_dsn
 
-    params = parse_dsn(dsn)
-    if params.get("dbname") != "ledger_db":
-        pytest.skip("Escrow model tests require a disposable ledger_db")
+    dsn, params = require_ledger_db_dsn()
 
     directory = tmp_path_factory.mktemp("escrow")
     db_secret = _write_private(directory / "db.secret", token_urlsafe(32))
@@ -124,7 +119,30 @@ def test_account_constraints(ledger_db):
         Account.objects.create(kind="WALLET", owner_id=uuid4(), currency="USD", balance_minor=-1)
 
     with pytest.raises(IntegrityError), transaction.atomic():
-        Account.objects.create(kind="HOLD", owner_id=owner, currency="USD", balance_minor=-5)
+        Account.objects.create(kind="HOLD", owner_id=None, currency="USD", balance_minor=-5)
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Account.objects.create(kind="WALLET", owner_id=None, currency="USD", balance_minor=0)
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Account.objects.create(kind="HOLD", owner_id=owner, currency="USD", balance_minor=100)
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Account.objects.create(kind="FAUCET", owner_id=owner, currency="GBP", balance_minor=None)
+
+    valid_hold = Account.objects.create(
+        kind="HOLD", owner_id=None, currency="USD", balance_minor=0
+    )
+    assert valid_hold.owner_id is None
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Account.objects.create(kind="WALLET", owner_id=uuid4(), currency="USD", balance_minor=None)
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Account.objects.create(kind="HOLD", owner_id=None, currency="USD", balance_minor=None)
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Account.objects.create(kind="ESCROW", owner_id=None, currency="USD", balance_minor=0)
 
 
 def test_hold_and_settlement_constraints(ledger_db):
@@ -136,7 +154,7 @@ def test_hold_and_settlement_constraints(ledger_db):
 
     shipper = uuid4()
     hold_acct = Account.objects.create(
-        kind="HOLD", owner_id=shipper, currency="USD", balance_minor=1000
+        kind="HOLD", owner_id=None, currency="USD", balance_minor=1000
     )
 
     for bad_kwargs in (
@@ -195,7 +213,7 @@ def test_ledger_entry_invariants_and_zero_sum_trigger(ledger_db):
         kind="WALLET", owner_id=shipper, currency="USD", balance_minor=1000
     )
     hold_acct = Account.objects.create(
-        kind="HOLD", owner_id=shipper, currency="USD", balance_minor=1000
+        kind="HOLD", owner_id=None, currency="USD", balance_minor=1000
     )
     hold = Hold.objects.create(
         load_id=uuid4(),
@@ -352,7 +370,7 @@ def test_settlement_case_status_constraint(ledger_db):
 
     shipper = uuid4()
     hold_acct = Account.objects.create(
-        kind="HOLD", owner_id=shipper, currency="USD", balance_minor=500
+        kind="HOLD", owner_id=None, currency="USD", balance_minor=500
     )
     hold = Hold.objects.create(
         load_id=uuid4(),
@@ -438,3 +456,91 @@ def test_bootstrap_escrow_runtime_role_cannot_mutate_ledger(ledger_db):
             runtime_conn.rollback()
     finally:
         runtime_conn.close()
+
+
+def test_legacy_hold_owner_migration_0001_to_0002(ledger_db):
+    import psycopg2
+    from django.db import IntegrityError, connections, transaction
+    from django.db.migrations.executor import MigrationExecutor
+    from django.db.migrations.recorder import MigrationRecorder
+    from django.db.utils import ConnectionHandler
+
+    dsn = ledger_db["dsn"]
+    legacy_schema = "escrow_legacy_" + uuid4().hex
+
+    old = connections["default"]
+    db = old.settings_dict.copy()
+    db["OPTIONS"] = {"options": f"-c search_path={legacy_schema},public"}
+
+    admin = psycopg2.connect(dsn)
+    admin.autocommit = True
+    with admin.cursor() as cursor:
+        cursor.execute(f'CREATE SCHEMA "{legacy_schema}"')
+    try:
+        connections.databases["default"] = ConnectionHandler({"default": db}).settings["default"]
+        del connections["default"]
+        conn = connections["default"]
+        with conn.schema_editor() as editor:
+            editor.create_model(MigrationRecorder.Migration)
+
+        executor = MigrationExecutor(conn)
+        executor.migrate([("freight_escrow", "0001_initial")])
+
+        apps_0001 = executor.loader.project_state([("freight_escrow", "0001_initial")]).apps
+        Account0001 = apps_0001.get_model("freight_escrow", "Account")
+        Hold0001 = apps_0001.get_model("freight_escrow", "Hold")
+
+        shipper_id = uuid4()
+        load_id = uuid4()
+        faucet = Account0001.objects.create(
+            kind="FAUCET", owner_id=None, currency="USD", balance_minor=None
+        )
+        wallet = Account0001.objects.create(
+            kind="WALLET", owner_id=shipper_id, currency="USD", balance_minor=5_000
+        )
+        legacy_hold_acct = Account0001.objects.create(
+            kind="HOLD", owner_id=shipper_id, currency="USD", balance_minor=1_000
+        )
+        hold = Hold0001.objects.create(
+            load_id=load_id,
+            shipper_id=shipper_id,
+            account=legacy_hold_acct,
+            amount_minor=1_000,
+            currency="USD",
+            status="HELD",
+        )
+
+        executor = MigrationExecutor(conn)
+        executor.migrate([("freight_escrow", "0002_account_owner_constraint")])
+
+        apps_0002 = executor.loader.project_state(
+            [("freight_escrow", "0002_account_owner_constraint")]
+        ).apps
+        Account0002 = apps_0002.get_model("freight_escrow", "Account")
+        Hold0002 = apps_0002.get_model("freight_escrow", "Hold")
+
+        migrated_hold_acct = Account0002.objects.get(pk=legacy_hold_acct.pk)
+        assert migrated_hold_acct.owner_id is None
+
+        migrated_hold = Hold0002.objects.get(pk=hold.pk)
+        assert migrated_hold.shipper_id == shipper_id
+
+        migrated_wallet = Account0002.objects.get(pk=wallet.pk)
+        assert migrated_wallet.owner_id == shipper_id
+        assert migrated_wallet.balance_minor == 5_000
+
+        migrated_faucet = Account0002.objects.get(pk=faucet.pk)
+        assert migrated_faucet.owner_id is None
+        assert migrated_faucet.balance_minor is None
+
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Account0002.objects.create(
+                kind="HOLD", owner_id=shipper_id, currency="USD", balance_minor=200
+            )
+    finally:
+        connections["default"].close()
+        connections.databases["default"] = old.settings_dict
+        connections["default"] = old
+        with admin.cursor() as cursor:
+            cursor.execute(f'DROP SCHEMA "{legacy_schema}" CASCADE')
+        admin.close()

@@ -1,7 +1,6 @@
 """PostgreSQL-backed tests for E6 (GET /api/v1/settlements)."""
 
 import json
-import os
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -9,6 +8,8 @@ from secrets import token_urlsafe
 from uuid import uuid4
 
 import pytest
+
+from conftest import require_ledger_db_dsn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -62,9 +63,6 @@ def _generate_jwks_and_signers():
 
 @pytest.fixture(scope="module")
 def e6_env(tmp_path_factory):
-    dsn = os.getenv("FREIGHT_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("Set FREIGHT_TEST_POSTGRES_DSN to a disposable ledger_db")
     import django
     import psycopg2
     from django.apps import apps
@@ -74,11 +72,8 @@ def e6_env(tmp_path_factory):
     from django.db.migrations.recorder import MigrationRecorder
     from django.db.utils import ConnectionHandler
     from django.test import override_settings
-    from psycopg2.extensions import parse_dsn
 
-    params = parse_dsn(dsn)
-    if params.get("dbname") != "ledger_db":
-        pytest.skip("Escrow E6 tests require a disposable ledger_db")
+    dsn, params = require_ledger_db_dsn()
 
     directory = tmp_path_factory.mktemp("escrow-e6")
     db_secret = _write_private(directory / "db.secret", token_urlsafe(32))
@@ -160,7 +155,7 @@ def _seed_settlement(
     load_id = uuid4()
     ts = created_at or timezone.now()
     hold_acct = Account.objects.create(
-        kind="HOLD", owner_id=shipper, currency="ETB", balance_minor=amount_minor
+        kind="HOLD", owner_id=None, currency="ETB", balance_minor=amount_minor
     )
     hold = Hold.objects.create(
         load_id=load_id,

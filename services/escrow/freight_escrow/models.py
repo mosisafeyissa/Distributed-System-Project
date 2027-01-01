@@ -73,8 +73,15 @@ class Account(models.Model):
             ),
             models.CheckConstraint(
                 condition=(
+                    Q(kind="WALLET", owner_id__isnull=False)
+                    | (~Q(kind="WALLET") & Q(owner_id__isnull=True))
+                ),
+                name="accounts_owner_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
                     Q(kind="FAUCET", balance_minor__isnull=True)
-                    | (~Q(kind="FAUCET") & Q(balance_minor__gte=0))
+                    | (~Q(kind="FAUCET") & Q(balance_minor__isnull=False, balance_minor__gte=0))
                 ),
                 name="accounts_balance_valid",
             ),

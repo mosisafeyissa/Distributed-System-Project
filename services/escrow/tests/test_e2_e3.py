@@ -1,7 +1,6 @@
 """PostgreSQL-backed tests for E2 (GET /api/v1/escrow/holds?loadId=...) and E3."""
 
 import json
-import os
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -9,6 +8,8 @@ from secrets import token_urlsafe
 from uuid import uuid4
 
 import pytest
+
+from conftest import require_ledger_db_dsn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -62,9 +63,6 @@ def _generate_jwks_and_signers():
 
 @pytest.fixture(scope="module")
 def e2_e3_env(tmp_path_factory):
-    dsn = os.getenv("FREIGHT_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("Set FREIGHT_TEST_POSTGRES_DSN to a disposable ledger_db")
     import django
     import psycopg2
     from django.apps import apps
@@ -74,11 +72,8 @@ def e2_e3_env(tmp_path_factory):
     from django.db.migrations.recorder import MigrationRecorder
     from django.db.utils import ConnectionHandler
     from django.test import override_settings
-    from psycopg2.extensions import parse_dsn
 
-    params = parse_dsn(dsn)
-    if params.get("dbname") != "ledger_db":
-        pytest.skip("Escrow E2/E3 tests require a disposable ledger_db")
+    dsn, params = require_ledger_db_dsn()
 
     directory = tmp_path_factory.mktemp("escrow-e2-e3")
     db_secret = _write_private(directory / "db.secret", token_urlsafe(32))
@@ -149,7 +144,7 @@ def _create_sample_hold():
     shipper_id = uuid4()
     load_id = uuid4()
     hold_acct = Account.objects.create(
-        kind="HOLD", owner_id=shipper_id, currency="ETB", balance_minor=25_000
+        kind="HOLD", owner_id=None, currency="ETB", balance_minor=25_000
     )
     hold = Hold.objects.create(
         load_id=load_id,

@@ -1,7 +1,6 @@
 """PostgreSQL-backed tests for E1 (POST /api/v1/escrow/holds)."""
 
 import json
-import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -11,6 +10,8 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+
+from conftest import require_ledger_db_dsn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -64,9 +65,6 @@ def _generate_jwks_and_signers():
 
 @pytest.fixture(scope="module")
 def e1_env(tmp_path_factory):
-    dsn = os.getenv("FREIGHT_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("Set FREIGHT_TEST_POSTGRES_DSN to a disposable ledger_db")
     import django
     import psycopg2
     from django.apps import apps
@@ -76,11 +74,8 @@ def e1_env(tmp_path_factory):
     from django.db.migrations.recorder import MigrationRecorder
     from django.db.utils import ConnectionHandler
     from django.test import override_settings
-    from psycopg2.extensions import parse_dsn
 
-    params = parse_dsn(dsn)
-    if params.get("dbname") != "ledger_db":
-        pytest.skip("Escrow E1 tests require a disposable ledger_db")
+    dsn, params = require_ledger_db_dsn()
 
     directory = tmp_path_factory.mktemp("escrow-e1")
     db_secret = _write_private(directory / "db.secret", token_urlsafe(32))
@@ -114,6 +109,9 @@ def e1_env(tmp_path_factory):
         overrides["FREIGHT_TOKEN_VERIFIER"] = pub_v
         overrides["FREIGHT_INTERNAL_TOKEN_VERIFIER"] = int_v
         overrides["ALLOWED_HOSTS"] = ["testserver", "localhost"]
+        overrides["FREIGHT_ENV"] = "test"
+        overrides["ALLOW_SYNTHETIC_TOPUP"] = False
+        overrides["ESCROW_MAX_TOPUP_MINOR"] = None
 
         db = config.DATABASES["default"].copy()
         db.update(
@@ -190,7 +188,10 @@ def test_e1_create_hold_success_and_audit(e1_env):
     hold = Hold.objects.get(pk=UUID(body["holdId"]))
     assert hold.shipper_id == shipper_id
     assert hold.status == "HELD"
+    assert hold.expires_at == hold.created_at + timedelta(seconds=86400)
+    assert "expiresAt" not in body
     assert hold.account.kind == "HOLD"
+    assert hold.account.owner_id is None
     assert hold.account.balance_minor == 3_500
     assert hold.account.currency == "USD"
 
@@ -373,8 +374,11 @@ def test_e1_concurrent_requests_cannot_overspend(e1_env):
 
 
 def test_e1_strict_payload_validation_and_missing_wallet(e1_env):
+    from django.conf import settings
     from django.test import Client
     from freight_escrow.models import Account, Hold, LedgerEntry
+
+    assert settings.ALLOW_SYNTHETIC_TOPUP is False
 
     shipper_id = uuid4()
     wallet = Account.objects.create(
@@ -383,7 +387,18 @@ def test_e1_strict_payload_validation_and_missing_wallet(e1_env):
     token = e1_env["sign"](str(shipper_id), "SHIPPER")
     client = Client()
 
+    malformed = client.post(
+        "/api/v1/escrow/holds",
+        data="{bad-json",
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {token}",
+        HTTP_IDEMPOTENCY_KEY="idem-e1-malformed-1",
+    )
+    assert malformed.status_code == 400
+
     invalid_payloads = [
+        {},
+        {"loadId": "not-a-uuid", "amountMinor": 100},
         {"loadId": str(uuid4()), "amountMinor": 100, "shipperId": str(uuid4())},
         {"loadId": str(uuid4()), "amountMinor": 100, "currency": "USD"},
         {"loadId": str(uuid4()), "amountMinor": 100, "expiresAt": "2026-12-31T23:59:59Z"},
@@ -394,7 +409,7 @@ def test_e1_strict_payload_validation_and_missing_wallet(e1_env):
     ]
     for idx, payload in enumerate(invalid_payloads):
         resp = _post_hold(client, token, payload, idempotency_key=f"idem-invalid-{idx}")
-        assert resp.status_code == 400
+        assert resp.status_code == 422
         assert resp.json()["error"] == "VALIDATION_ERROR"
 
     wallet.refresh_from_db()
@@ -416,3 +431,50 @@ def test_e1_strict_payload_validation_and_missing_wallet(e1_env):
     assert not Account.objects.filter(owner_id=no_wallet_shipper).exists()
     assert not Hold.objects.filter(load_id=missing_load).exists()
     assert not LedgerEntry.objects.filter(hold__load_id=missing_load).exists()
+
+
+def test_e1_hold_ttl_override_and_invalid_config(e1_env, monkeypatch):
+    from django.core.exceptions import ImproperlyConfigured
+    from django.test import Client, override_settings
+    from freight_escrow.config import hold_ttl_seconds
+    from freight_escrow.models import Account, Hold
+
+    monkeypatch.delenv("ESCROW_HOLD_TTL_SECONDS", raising=False)
+    assert hold_ttl_seconds() == 86400
+
+    monkeypatch.setenv("ESCROW_HOLD_TTL_SECONDS", "3600")
+    assert hold_ttl_seconds() == 3600
+
+    for bad_ttl in ("0", "-10", "abc", "12.5"):
+        monkeypatch.setenv("ESCROW_HOLD_TTL_SECONDS", bad_ttl)
+        with pytest.raises(ImproperlyConfigured, match="ESCROW_HOLD_TTL_SECONDS"):
+            hold_ttl_seconds()
+
+    shipper_id = uuid4()
+    Account.objects.create(kind="WALLET", owner_id=shipper_id, currency="ETB", balance_minor=5_000)
+    token = e1_env["sign"](str(shipper_id), "SHIPPER")
+    load_id = uuid4()
+
+    with override_settings(ESCROW_HOLD_TTL_SECONDS=3600):
+        resp = _post_hold(
+            Client(),
+            token,
+            {"loadId": str(load_id), "amountMinor": 1_000},
+            idempotency_key="idem-ttl-override-1",
+        )
+        assert resp.status_code == 201
+        hold = Hold.objects.get(load_id=load_id)
+        assert hold.expires_at == hold.created_at + timedelta(seconds=3600)
+
+    bad_load = uuid4()
+    with (
+        override_settings(ESCROW_HOLD_TTL_SECONDS=0),
+        pytest.raises(ImproperlyConfigured, match="ESCROW_HOLD_TTL_SECONDS"),
+    ):
+        _post_hold(
+            Client(),
+            token,
+            {"loadId": str(bad_load), "amountMinor": 500},
+            idempotency_key="idem-ttl-bad-1",
+        )
+    assert not Hold.objects.filter(load_id=bad_load).exists()

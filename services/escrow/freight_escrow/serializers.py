@@ -10,19 +10,19 @@ MAX_MINOR_AMOUNT = 2**63 - 1
 
 def parse_topup_payload(data, *, max_amount_minor: int) -> int:
     if not isinstance(data, dict):
-        raise PlatformError("VALIDATION_ERROR", "Invalid request body", 400)
+        raise PlatformError("VALIDATION_ERROR", "Invalid request body", 422)
     if set(data) != {"amountMinor"}:
         raise PlatformError(
             "VALIDATION_ERROR",
             "Request body must contain only amountMinor",
-            400,
+            422,
         )
     amount_minor = data.get("amountMinor")
     if type(amount_minor) is not int or not 1 <= amount_minor <= max_amount_minor:
         raise PlatformError(
             "VALIDATION_ERROR",
             f"amountMinor must be an integer between 1 and {max_amount_minor}",
-            400,
+            422,
         )
     return amount_minor
 
@@ -42,26 +42,26 @@ def serialize_topup(wallet: Account, credit_entry: LedgerEntry) -> dict:
 
 def parse_create_hold_payload(data) -> tuple[UUID, int]:
     if not isinstance(data, dict):
-        raise PlatformError("VALIDATION_ERROR", "Invalid request body", 400)
+        raise PlatformError("VALIDATION_ERROR", "Invalid request body", 422)
     if set(data) != {"loadId", "amountMinor"}:
         raise PlatformError(
             "VALIDATION_ERROR",
             "Request body must contain only loadId and amountMinor",
-            400,
+            422,
         )
 
     raw_load_id = data.get("loadId")
     if not isinstance(raw_load_id, str) or not raw_load_id.strip():
-        raise PlatformError("VALIDATION_ERROR", "loadId must be a valid UUID", 400)
+        raise PlatformError("VALIDATION_ERROR", "loadId must be a valid UUID", 422)
     try:
         load_id = UUID(raw_load_id)
     except ValueError:
-        raise PlatformError("VALIDATION_ERROR", "loadId must be a valid UUID", 400) from None
+        raise PlatformError("VALIDATION_ERROR", "loadId must be a valid UUID", 422) from None
 
     amount_minor = data.get("amountMinor")
     if type(amount_minor) is not int or not 1 <= amount_minor <= MAX_MINOR_AMOUNT:
         raise PlatformError(
-            "VALIDATION_ERROR", "amountMinor must be a positive integer", 400
+            "VALIDATION_ERROR", "amountMinor must be a positive integer", 422
         )
 
     return load_id, amount_minor
@@ -85,7 +85,7 @@ def serialize_hold(hold: Hold) -> dict:
         "amountMinor": hold.amount_minor,
         "currency": hold.currency,
         "status": hold.status,
-        "createdAt": hold.created_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+        "createdAt": _iso_utc(hold.created_at),
     }
 
 

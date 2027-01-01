@@ -1,6 +1,10 @@
+from datetime import timedelta
 from uuid import UUID, uuid4
 
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError, connections, transaction
+from django.utils import timezone
 from freight_platform.correlation import get_correlation_id
 from freight_platform.errors import PlatformError
 
@@ -69,6 +73,10 @@ def topup_wallet(*, owner_id: UUID, amount_minor: int) -> tuple[Account, LedgerE
 
 def create_hold(*, shipper_id: UUID, load_id: UUID, amount_minor: int) -> Hold:
     """Atomically reserve funds from a shipper's WALLET into a new HOLD account."""
+    ttl_seconds = getattr(settings, "ESCROW_HOLD_TTL_SECONDS", 86400)
+    if type(ttl_seconds) is not int or ttl_seconds < 1:
+        raise ImproperlyConfigured("ESCROW_HOLD_TTL_SECONDS must be a positive integer")
+
     if Hold.objects.filter(load_id=load_id).exists():
         raise PlatformError("HOLD_EXISTS", "Hold already exists for this load", 409)
 
@@ -86,11 +94,13 @@ def create_hold(*, shipper_id: UUID, load_id: UUID, amount_minor: int) -> Hold:
 
     hold_account = Account.objects.create(
         kind="HOLD",
-        owner_id=shipper_id,
+        owner_id=None,
         currency=wallet.currency,
         balance_minor=amount_minor,
     )
 
+    created_at = timezone.now()
+    expires_at = created_at + timedelta(seconds=ttl_seconds)
     try:
         with transaction.atomic():
             hold = Hold.objects.create(
@@ -100,6 +110,8 @@ def create_hold(*, shipper_id: UUID, load_id: UUID, amount_minor: int) -> Hold:
                 amount_minor=amount_minor,
                 currency=wallet.currency,
                 status="HELD",
+                created_at=created_at,
+                expires_at=expires_at,
             )
     except IntegrityError as exc:
         if Hold.objects.filter(load_id=load_id).exists():
