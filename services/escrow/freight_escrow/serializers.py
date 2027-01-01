@@ -3,7 +3,7 @@ from uuid import UUID
 
 from freight_platform.errors import PlatformError
 
-from .models import Account, Hold, LedgerEntry
+from .models import SETTLEMENT_STATUSES, Account, Hold, LedgerEntry, Settlement
 
 MAX_MINOR_AMOUNT = 2**63 - 1
 
@@ -106,4 +106,55 @@ def serialize_wallet(wallet: Account) -> dict:
         "balanceMinor": wallet.balance_minor,
         "version": wallet.version,
         "createdAt": wallet.created_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+    }
+
+
+def _iso_utc(dt) -> str | None:
+    if dt is None:
+        return None
+    return dt.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def parse_settlement_list_params(
+    query_params,
+) -> tuple[str | None, UUID | None, str | int, str | None]:
+    allowed = {"status", "loadId", "limit", "cursor"}
+    unknown = set(query_params) - allowed
+    if unknown:
+        raise PlatformError("VALIDATION_ERROR", "Unsupported query parameter", 400)
+
+    status_filter = None
+    if "status" in query_params:
+        raw_status = query_params.get("status")
+        if not isinstance(raw_status, str) or raw_status not in SETTLEMENT_STATUSES:
+            raise PlatformError("VALIDATION_ERROR", "Invalid settlement status", 400)
+        status_filter = raw_status
+
+    load_id_filter = None
+    if "loadId" in query_params:
+        load_id_filter = parse_uuid(query_params.get("loadId"), "loadId")
+
+    limit = query_params.get("limit", 20)
+    cursor = query_params.get("cursor") if "cursor" in query_params else None
+    return status_filter, load_id_filter, limit, cursor
+
+
+def serialize_settlement(settlement: Settlement) -> dict:
+    return {
+        "settlementId": str(settlement.id),
+        "loadId": str(settlement.load_id),
+        "holdId": str(settlement.hold_id),
+        "awardId": str(settlement.award_id),
+        "shipperId": str(settlement.shipper_id),
+        "truckOwnerId": str(settlement.truck_owner_id),
+        "brokerId": str(settlement.broker_id) if settlement.broker_id is not None else None,
+        "amountMinor": settlement.amount_minor,
+        "commissionBps": settlement.commission_bps,
+        "paidOwnerMinor": settlement.paid_owner_minor,
+        "paidBrokerMinor": settlement.paid_broker_minor,
+        "remainderMinor": settlement.remainder_minor,
+        "releaseTrigger": settlement.release_trigger,
+        "status": settlement.status,
+        "releasedAt": _iso_utc(settlement.released_at),
+        "createdAt": _iso_utc(settlement.created_at),
     }

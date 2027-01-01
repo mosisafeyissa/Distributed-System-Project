@@ -1,28 +1,35 @@
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.db.models import Q
 from freight_platform.audit import actor_identity, audit_action, audited, set_audit_resource
 from freight_platform.authentication import BearerAuthentication
 from freight_platform.errors import PlatformError
 from freight_platform.idempotency import idempotent
+from freight_platform.pagination import paginate
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .ledger import create_hold, get_or_create_wallet, topup_wallet
-from .models import Hold
+from .models import Hold, Settlement
 from .serializers import (
     parse_create_hold_payload,
+    parse_settlement_list_params,
     parse_topup_payload,
     parse_uuid,
     serialize_hold,
     serialize_hold_read,
+    serialize_settlement,
     serialize_topup,
     serialize_wallet,
 )
 
 TOPUP_ALLOWED_ROLES = frozenset({"SHIPPER", "TRUCK_OWNER", "BROKER"})
 HOLD_READ_ALLOWED_ROLES = frozenset({"SHIPPER", "FINANCE_OFFICER"})
+SETTLEMENT_LIST_ALLOWED_ROLES = frozenset(
+    {"FINANCE_OFFICER", "SHIPPER", "TRUCK_OWNER", "BROKER"}
+)
 
 
 def authorize_hold_create(request) -> bool:
@@ -117,3 +124,33 @@ class WalletDetailView(APIView):
             raise PlatformError("PERMISSION_DENIED", "Permission denied", 403)
         wallet = get_or_create_wallet(actor_id, lock=False)
         return Response(serialize_wallet(wallet), status=200)
+
+
+class SettlementListView(APIView):
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    renderer_classes = [JSONRenderer]
+
+    def get(self, request):
+        actor_id, role = actor_identity(request)
+        if actor_id is None or role not in SETTLEMENT_LIST_ALLOWED_ROLES:
+            raise PlatformError("PERMISSION_DENIED", "Permission denied", 403)
+
+        status_filter, load_id_filter, limit, cursor = parse_settlement_list_params(
+            request.query_params
+        )
+
+        if role == "FINANCE_OFFICER":
+            queryset = Settlement.objects.all()
+        else:
+            queryset = Settlement.objects.filter(
+                Q(shipper_id=actor_id) | Q(truck_owner_id=actor_id) | Q(broker_id=actor_id)
+            )
+
+        if status_filter is not None:
+            queryset = queryset.filter(status=status_filter)
+        if load_id_filter is not None:
+            queryset = queryset.filter(load_id=load_id_filter)
+
+        page = paginate(queryset, limit=limit, cursor=cursor, serialize=serialize_settlement)
+        return Response(page, status=200)
