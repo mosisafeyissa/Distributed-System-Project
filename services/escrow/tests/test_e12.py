@@ -154,11 +154,18 @@ def test_e12_auth_and_role_restrictions(e12_env):
         == 401
     )
 
-    for role in ("SHIPPER", "TRUCK_OWNER", "BROKER", "ADMIN", "CUSTOMS_AGENT", "SERVICE"):
+    for role in ("SHIPPER", "TRUCK_OWNER", "BROKER", "ADMIN", "CUSTOMS_AGENT"):
         token = e12_env["sign"](str(uuid4()), role)
         resp = client.get("/api/v1/escrow/ledger/summary", HTTP_AUTHORIZATION=f"Bearer {token}")
         assert resp.status_code == 403
         assert resp.json()["error"] == "PERMISSION_DENIED"
+
+    service_token = e12_env["sign"](str(uuid4()), "SERVICE")
+    service_resp = client.get(
+        "/api/v1/escrow/ledger/summary", HTTP_AUTHORIZATION=f"Bearer {service_token}"
+    )
+    assert service_resp.status_code == 403
+    assert service_resp.json()["error"] == "FORBIDDEN"
 
 
 def test_e12_aggregates_accounts_and_ledger_entries_with_no_side_effects(e12_env):
