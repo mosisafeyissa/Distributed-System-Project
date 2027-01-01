@@ -221,8 +221,19 @@ def test_e6_authorization_and_party_scoping(e6_env):
         token = e6_env["sign"](str(actor), role)
         resp = client.get("/api/v1/settlements", HTTP_AUTHORIZATION=f"Bearer {token}")
         assert resp.status_code == 200
-        ids = [item["settlementId"] for item in resp.json()["items"]]
-        assert ids == [str(s1.id)]
+        items = resp.json()["items"]
+        assert [item["settlementId"] for item in items] == [str(s1.id)]
+        if role == "SHIPPER":
+            assert "paidBrokerMinor" in items[0]
+            assert "amountMinor" in items[0]
+        elif role == "TRUCK_OWNER":
+            assert "paidOwnerMinor" in items[0]
+            for hidden in ("amountMinor", "commissionBps", "paidBrokerMinor", "remainderMinor"):
+                assert hidden not in items[0]
+        elif role == "BROKER":
+            assert "paidBrokerMinor" in items[0]
+            for hidden in ("amountMinor", "commissionBps", "paidOwnerMinor", "remainderMinor"):
+                assert hidden not in items[0]
 
     multi_token = e6_env["sign"](str(multi_user), "SHIPPER")
     r_multi = client.get("/api/v1/settlements", HTTP_AUTHORIZATION=f"Bearer {multi_token}")

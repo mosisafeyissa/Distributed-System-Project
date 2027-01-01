@@ -152,5 +152,35 @@ class SettlementListView(APIView):
         if load_id_filter is not None:
             queryset = queryset.filter(load_id=load_id_filter)
 
-        page = paginate(queryset, limit=limit, cursor=cursor, serialize=serialize_settlement)
+        page = paginate(
+            queryset,
+            limit=limit,
+            cursor=cursor,
+            serialize=lambda item: serialize_settlement(item, role=role),
+        )
         return Response(page, status=200)
+
+
+class SettlementDetailView(APIView):
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    renderer_classes = [JSONRenderer]
+
+    def get(self, request, settlement_id: str):
+        actor_id, role = actor_identity(request)
+        if actor_id is None or role not in SETTLEMENT_LIST_ALLOWED_ROLES:
+            raise PlatformError("PERMISSION_DENIED", "Permission denied", 403)
+
+        parsed_id = parse_uuid(settlement_id, "settlementId")
+        filters = {"pk": parsed_id}
+        if role == "SHIPPER":
+            filters["shipper_id"] = actor_id
+        elif role == "TRUCK_OWNER":
+            filters["truck_owner_id"] = actor_id
+        elif role == "BROKER":
+            filters["broker_id"] = actor_id
+
+        settlement = Settlement.objects.filter(**filters).first()
+        if settlement is None:
+            raise PlatformError("SETTLEMENT_NOT_FOUND", "Settlement not found", 404)
+        return Response(serialize_settlement(settlement, role=role), status=200)

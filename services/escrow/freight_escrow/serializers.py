@@ -139,8 +139,8 @@ def parse_settlement_list_params(
     return status_filter, load_id_filter, limit, cursor
 
 
-def serialize_settlement(settlement: Settlement) -> dict:
-    return {
+def serialize_settlement(settlement: Settlement, *, role: str) -> dict:
+    data = {
         "settlementId": str(settlement.id),
         "loadId": str(settlement.load_id),
         "holdId": str(settlement.hold_id),
@@ -148,13 +148,23 @@ def serialize_settlement(settlement: Settlement) -> dict:
         "shipperId": str(settlement.shipper_id),
         "truckOwnerId": str(settlement.truck_owner_id),
         "brokerId": str(settlement.broker_id) if settlement.broker_id is not None else None,
-        "amountMinor": settlement.amount_minor,
-        "commissionBps": settlement.commission_bps,
-        "paidOwnerMinor": settlement.paid_owner_minor,
-        "paidBrokerMinor": settlement.paid_broker_minor,
-        "remainderMinor": settlement.remainder_minor,
         "releaseTrigger": settlement.release_trigger,
         "status": settlement.status,
         "releasedAt": _iso_utc(settlement.released_at),
         "createdAt": _iso_utc(settlement.created_at),
     }
+    if role in {"FINANCE_OFFICER", "SHIPPER"}:
+        data.update(
+            {
+                "amountMinor": settlement.amount_minor,
+                "commissionBps": settlement.commission_bps,
+                "paidOwnerMinor": settlement.paid_owner_minor,
+                "paidBrokerMinor": settlement.paid_broker_minor,
+                "remainderMinor": settlement.remainder_minor,
+            }
+        )
+    elif role == "TRUCK_OWNER":
+        data["paidOwnerMinor"] = settlement.paid_owner_minor
+    elif role == "BROKER":
+        data["paidBrokerMinor"] = settlement.paid_broker_minor
+    return data
