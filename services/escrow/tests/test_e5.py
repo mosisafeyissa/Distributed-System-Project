@@ -319,8 +319,7 @@ def test_e5_validation_idempotency_and_currency_enforcement(e5_env):
 
     assert _post_topup(client, token, {"amountMinor": 500}).status_code == 400
     assert (
-        _post_topup(client, token, {"amountMinor": 500}, idempotency_key="short").status_code
-        == 400
+        _post_topup(client, token, {"amountMinor": 500}, idempotency_key="short").status_code == 400
     )
 
     r1 = _post_topup(client, token, {"amountMinor": 2_000}, idempotency_key="idem-e5-replay-1")

@@ -3,6 +3,7 @@
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
+from psycopg2 import sql
 
 from ...config import secret
 
@@ -25,7 +26,16 @@ class Command(BaseCommand):
                 [password],
             )
             cursor.execute("GRANT CONNECT ON DATABASE ledger_db TO freight_escrow")
-            cursor.execute("GRANT USAGE ON SCHEMA public TO freight_escrow")
+            cursor.execute("SELECT current_schema()")
+            schema_row = cursor.fetchone()
+            schema_name = schema_row[0] if schema_row and schema_row[0] else None
+            if not schema_name:
+                raise CommandError("Could not determine current PostgreSQL schema")
+            cursor.execute(
+                sql.SQL("GRANT USAGE ON SCHEMA {} TO freight_escrow").format(
+                    sql.Identifier(schema_name)
+                )
+            )
             cursor.execute(
                 "GRANT SELECT, INSERT, UPDATE ON "
                 "accounts, holds, settlements, settlement_cases, "

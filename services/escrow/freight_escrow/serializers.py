@@ -60,9 +60,7 @@ def parse_create_hold_payload(data) -> tuple[UUID, int]:
 
     amount_minor = data.get("amountMinor")
     if type(amount_minor) is not int or not 1 <= amount_minor <= MAX_MINOR_AMOUNT:
-        raise PlatformError(
-            "VALIDATION_ERROR", "amountMinor must be a positive integer", 422
-        )
+        raise PlatformError("VALIDATION_ERROR", "amountMinor must be a positive integer", 422)
 
     return load_id, amount_minor
 

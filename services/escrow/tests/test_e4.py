@@ -230,9 +230,7 @@ def test_e4_forbidden_roles_and_missing_invalid_auth(e4_env):
     client = Client()
     assert client.get("/api/v1/escrow/wallets/me").status_code == 401
     assert (
-        client.get(
-            "/api/v1/escrow/wallets/me", HTTP_AUTHORIZATION="Bearer not-a-jwt"
-        ).status_code
+        client.get("/api/v1/escrow/wallets/me", HTTP_AUTHORIZATION="Bearer not-a-jwt").status_code
         == 401
     )
 
@@ -256,9 +254,7 @@ def test_e4_concurrent_first_use_creates_single_wallet(e4_env):
     def attempt(_idx: int) -> tuple[int, str]:
         barrier.wait()
         try:
-            resp = Client().get(
-                "/api/v1/escrow/wallets/me", HTTP_AUTHORIZATION=f"Bearer {token}"
-            )
+            resp = Client().get("/api/v1/escrow/wallets/me", HTTP_AUTHORIZATION=f"Bearer {token}")
             return resp.status_code, resp.json()["accountId"]
         finally:
             connections.close_all()

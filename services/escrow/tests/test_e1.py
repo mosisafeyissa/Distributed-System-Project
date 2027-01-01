@@ -297,8 +297,7 @@ def test_e1_idempotency_replay_mismatch_and_validation(e1_env):
     assert mismatch.status_code == 422
 
     assert (
-        _post_hold(client, token, {"loadId": str(uuid4()), "amountMinor": 100}).status_code
-        == 400
+        _post_hold(client, token, {"loadId": str(uuid4()), "amountMinor": 100}).status_code == 400
     )
     assert (
         _post_hold(

@@ -27,9 +27,7 @@ from .serializers import (
 
 TOPUP_ALLOWED_ROLES = frozenset({"SHIPPER", "TRUCK_OWNER", "BROKER"})
 HOLD_READ_ALLOWED_ROLES = frozenset({"SHIPPER", "FINANCE_OFFICER"})
-SETTLEMENT_LIST_ALLOWED_ROLES = frozenset(
-    {"FINANCE_OFFICER", "SHIPPER", "TRUCK_OWNER", "BROKER"}
-)
+SETTLEMENT_LIST_ALLOWED_ROLES = frozenset({"FINANCE_OFFICER", "SHIPPER", "TRUCK_OWNER", "BROKER"})
 
 
 def authorize_hold_create(request) -> bool:

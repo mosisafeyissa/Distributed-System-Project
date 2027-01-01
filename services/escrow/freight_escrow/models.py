@@ -166,8 +166,7 @@ class Settlement(models.Model):
                 name="settlements_status_valid",
             ),
             models.CheckConstraint(
-                condition=Q(release_trigger__isnull=True)
-                | Q(release_trigger__in=RELEASE_TRIGGERS),
+                condition=Q(release_trigger__isnull=True) | Q(release_trigger__in=RELEASE_TRIGGERS),
                 name="settlements_release_trigger_valid",
             ),
         ]
@@ -207,9 +206,7 @@ class LedgerEntry(models.Model):
 
 class SettlementCase(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
-    settlement = models.ForeignKey(
-        Settlement, on_delete=models.PROTECT, db_column="settlement_id"
-    )
+    settlement = models.ForeignKey(Settlement, on_delete=models.PROTECT, db_column="settlement_id")
     opened_by = models.UUIDField()
     reason = models.TextField()
     status = models.TextField(default="OPEN")

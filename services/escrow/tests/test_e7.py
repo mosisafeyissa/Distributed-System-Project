@@ -227,9 +227,7 @@ def test_e7_role_projections_for_released_and_pending_settlements(e7_env):
     broker_token = e7_env["sign"](str(released.broker_id), "BROKER")
 
     for tok in (fin_token, shipper_token):
-        resp = client.get(
-            f"/api/v1/settlements/{released.id}", HTTP_AUTHORIZATION=f"Bearer {tok}"
-        )
+        resp = client.get(f"/api/v1/settlements/{released.id}", HTTP_AUTHORIZATION=f"Bearer {tok}")
         assert resp.status_code == 200
         body = resp.json()
         assert set(body) == FULL_KEYS
@@ -298,9 +296,7 @@ def test_e7_auth_errors_non_participant_and_invalid_uuid(e7_env):
 
     assert client.get(f"/api/v1/settlements/{s.id}").status_code == 401
     assert (
-        client.get(
-            f"/api/v1/settlements/{s.id}", HTTP_AUTHORIZATION="Bearer bad-token"
-        ).status_code
+        client.get(f"/api/v1/settlements/{s.id}", HTTP_AUTHORIZATION="Bearer bad-token").status_code
         == 401
     )
 
@@ -329,8 +325,6 @@ def test_e7_auth_errors_non_participant_and_invalid_uuid(e7_env):
         ).status_code
         == 404
     )
-    bad_uuid = client.get(
-        "/api/v1/settlements/not-a-uuid", HTTP_AUTHORIZATION=f"Bearer {fin_tok}"
-    )
+    bad_uuid = client.get("/api/v1/settlements/not-a-uuid", HTTP_AUTHORIZATION=f"Bearer {fin_tok}")
     assert bad_uuid.status_code == 400
     assert bad_uuid.json()["error"] == "VALIDATION_ERROR"

@@ -254,9 +254,7 @@ def test_e6_filters_validation_and_item_schema(e6_env):
         ("RELEASED", s_released.id),
         ("REFUNDED", s_refunded.id),
     ):
-        resp = client.get(
-            f"/api/v1/settlements?status={st}", HTTP_AUTHORIZATION=f"Bearer {token}"
-        )
+        resp = client.get(f"/api/v1/settlements?status={st}", HTTP_AUTHORIZATION=f"Bearer {token}")
         assert resp.status_code == 200
         assert [i["settlementId"] for i in resp.json()["items"]] == [str(expected_id)]
 
@@ -305,9 +303,7 @@ def test_e6_filters_validation_and_item_schema(e6_env):
         f"shipperId={other_shipper}",
         "unknown=1",
     ):
-        resp = client.get(
-            f"/api/v1/settlements?{bad_query}", HTTP_AUTHORIZATION=f"Bearer {token}"
-        )
+        resp = client.get(f"/api/v1/settlements?{bad_query}", HTTP_AUTHORIZATION=f"Bearer {token}")
         assert resp.status_code == 400
         assert resp.json()["error"] == "VALIDATION_ERROR"
 

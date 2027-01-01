@@ -198,10 +198,9 @@ def test_listener_guards_enforce_route_and_role_separation(monkeypatch, tmp_path
         assert internal_guard.spec.port == 9000
         assert internal_guard.spec.route_prefix == "/internal/v1/"
 
-        assert (
-            public_guard.check_request("/api/v1/escrow/holds", f"Bearer {user_token}")["roles"]
-            == ["SHIPPER"]
-        )
+        assert public_guard.check_request("/api/v1/escrow/holds", f"Bearer {user_token}")[
+            "roles"
+        ] == ["SHIPPER"]
         with pytest.raises(PlatformError) as exc:
             public_guard.check_request("/internal/v1/holds", f"Bearer {service_token}")
         assert exc.value.status_code == 404
@@ -266,9 +265,7 @@ def test_escrow_listener_middleware_integration(monkeypatch, tmp_path):
         monkeypatch.setenv("ESCROW_LISTENER_ROLE", "public")
         public_mw = escrow_listener_middleware(view)
 
-        resp = public_mw(
-            rf.get("/api/v1/escrow/holds", HTTP_AUTHORIZATION=f"Bearer {user_token}")
-        )
+        resp = public_mw(rf.get("/api/v1/escrow/holds", HTTP_AUTHORIZATION=f"Bearer {user_token}"))
         assert resp.status_code == 200
         assert json.loads(resp.content)["claims"]["roles"] == ["SHIPPER"]
         assert called == ["/api/v1/escrow/holds"]

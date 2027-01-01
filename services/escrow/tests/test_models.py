@@ -125,9 +125,7 @@ def test_account_constraints(ledger_db):
     with pytest.raises(IntegrityError), transaction.atomic():
         Account.objects.create(kind="FAUCET", owner_id=owner, currency="GBP", balance_minor=None)
 
-    valid_hold = Account.objects.create(
-        kind="HOLD", owner_id=None, currency="USD", balance_minor=0
-    )
+    valid_hold = Account.objects.create(kind="HOLD", owner_id=None, currency="USD", balance_minor=0)
     assert valid_hold.owner_id is None
 
     with pytest.raises(IntegrityError), transaction.atomic():

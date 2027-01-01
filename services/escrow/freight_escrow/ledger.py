@@ -80,11 +80,7 @@ def create_hold(*, shipper_id: UUID, load_id: UUID, amount_minor: int) -> Hold:
     if Hold.objects.filter(load_id=load_id).exists():
         raise PlatformError("HOLD_EXISTS", "Hold already exists for this load", 409)
 
-    wallet = (
-        Account.objects.select_for_update()
-        .filter(kind="WALLET", owner_id=shipper_id)
-        .first()
-    )
+    wallet = Account.objects.select_for_update().filter(kind="WALLET", owner_id=shipper_id).first()
     if wallet is None or wallet.balance_minor is None or wallet.balance_minor < amount_minor:
         raise PlatformError("INSUFFICIENT_FUNDS", "Insufficient wallet balance", 409)
 
