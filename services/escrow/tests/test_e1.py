@@ -10,8 +10,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
-
-from conftest import require_ledger_db_dsn
+from conftest import ledger_db_settings, require_ledger_db_dsn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -113,11 +112,7 @@ def e1_env(tmp_path_factory):
         overrides["ALLOW_SYNTHETIC_TOPUP"] = False
         overrides["ESCROW_MAX_TOPUP_MINOR"] = None
 
-        db = config.DATABASES["default"].copy()
-        db.update(
-            PASSWORD=params.get("password", ""),
-            OPTIONS={"options": f"-c search_path={schema},public"},
-        )
+        db = ledger_db_settings(config.DATABASES["default"], params, schema)
         old = connections["default"]
         admin = psycopg2.connect(dsn)
         admin.autocommit = True

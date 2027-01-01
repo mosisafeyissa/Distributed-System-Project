@@ -8,8 +8,7 @@ from secrets import token_urlsafe
 from uuid import uuid4
 
 import pytest
-
-from conftest import require_ledger_db_dsn
+from conftest import ledger_db_settings, require_ledger_db_dsn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -129,11 +128,7 @@ def e7_env(tmp_path_factory):
         overrides["FREIGHT_INTERNAL_TOKEN_VERIFIER"] = int_v
         overrides["ALLOWED_HOSTS"] = ["testserver", "localhost"]
 
-        db = config.DATABASES["default"].copy()
-        db.update(
-            PASSWORD=params.get("password", ""),
-            OPTIONS={"options": f"-c search_path={schema},public"},
-        )
+        db = ledger_db_settings(config.DATABASES["default"], params, schema)
         old = connections["default"]
         admin = psycopg2.connect(dsn)
         admin.autocommit = True
