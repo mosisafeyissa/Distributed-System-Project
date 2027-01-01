@@ -9,7 +9,7 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .ledger import create_hold, topup_wallet
+from .ledger import create_hold, get_or_create_wallet, topup_wallet
 from .models import Hold
 from .serializers import (
     parse_create_hold_payload,
@@ -18,6 +18,7 @@ from .serializers import (
     serialize_hold,
     serialize_hold_read,
     serialize_topup,
+    serialize_wallet,
 )
 
 TOPUP_ALLOWED_ROLES = frozenset({"SHIPPER", "TRUCK_OWNER", "BROKER"})
@@ -103,3 +104,16 @@ class WalletTopupView(APIView):
         wallet, credit_entry = topup_wallet(owner_id=owner_id, amount_minor=amount_minor)
         set_audit_resource(request, wallet.id)
         return Response(serialize_topup(wallet, credit_entry), status=201)
+
+
+class WalletDetailView(APIView):
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    renderer_classes = [JSONRenderer]
+
+    def get(self, request):
+        actor_id, role = actor_identity(request)
+        if actor_id is None or role not in TOPUP_ALLOWED_ROLES:
+            raise PlatformError("PERMISSION_DENIED", "Permission denied", 403)
+        wallet = get_or_create_wallet(actor_id, lock=False)
+        return Response(serialize_wallet(wallet), status=200)

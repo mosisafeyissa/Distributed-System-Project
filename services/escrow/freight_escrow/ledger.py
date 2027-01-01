@@ -9,8 +9,8 @@ from .models import Account, Hold, LedgerEntry
 TOPUP_CURRENCY = "ETB"
 
 
-def topup_wallet(*, owner_id: UUID, amount_minor: int) -> tuple[Account, LedgerEntry]:
-    """Atomically credit a user's ETB WALLET from the ETB FAUCET without locking FAUCET."""
+def get_or_create_wallet(owner_id: UUID, *, lock: bool = False) -> Account:
+    """Race-safely retrieve or create a user's ETB WALLET account."""
     with connections["default"].cursor() as cursor:
         cursor.execute(
             "INSERT INTO accounts "
@@ -19,6 +19,18 @@ def topup_wallet(*, owner_id: UUID, amount_minor: int) -> tuple[Account, LedgerE
             "ON CONFLICT (owner_id) WHERE kind = 'WALLET' DO NOTHING",
             [str(uuid4()), str(owner_id), TOPUP_CURRENCY],
         )
+    queryset = Account.objects.select_for_update() if lock else Account.objects
+    wallet = queryset.get(kind="WALLET", owner_id=owner_id)
+    if wallet.currency != TOPUP_CURRENCY:
+        raise PlatformError("CURRENCY_MISMATCH", "Wallet currency must be ETB", 409)
+    return wallet
+
+
+def topup_wallet(*, owner_id: UUID, amount_minor: int) -> tuple[Account, LedgerEntry]:
+    """Atomically credit a user's ETB WALLET from the ETB FAUCET without locking FAUCET."""
+    wallet = get_or_create_wallet(owner_id, lock=True)
+
+    with connections["default"].cursor() as cursor:
         cursor.execute(
             "INSERT INTO accounts "
             "(id, kind, owner_id, currency, balance_minor, version, created_at) "
@@ -26,11 +38,6 @@ def topup_wallet(*, owner_id: UUID, amount_minor: int) -> tuple[Account, LedgerE
             "ON CONFLICT (currency) WHERE kind = 'FAUCET' DO NOTHING",
             [str(uuid4()), TOPUP_CURRENCY],
         )
-
-    wallet = Account.objects.select_for_update().get(kind="WALLET", owner_id=owner_id)
-    if wallet.currency != TOPUP_CURRENCY:
-        raise PlatformError("CURRENCY_MISMATCH", "Wallet currency must be ETB", 409)
-
     faucet = Account.objects.get(kind="FAUCET", currency=TOPUP_CURRENCY)
 
     wallet.balance_minor += amount_minor

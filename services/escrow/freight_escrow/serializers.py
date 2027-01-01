@@ -96,3 +96,14 @@ def serialize_hold_read(hold: Hold) -> dict:
         "amountMinor": hold.amount_minor,
         "status": hold.status,
     }
+
+
+def serialize_wallet(wallet: Account) -> dict:
+    return {
+        "accountId": str(wallet.id),
+        "ownerId": str(wallet.owner_id),
+        "currency": wallet.currency,
+        "balanceMinor": wallet.balance_minor,
+        "version": wallet.version,
+        "createdAt": wallet.created_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+    }
