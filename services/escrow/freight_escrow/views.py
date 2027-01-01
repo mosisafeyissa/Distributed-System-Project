@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.db.models import Q
+from django.db.models import BigIntegerField, Q, Sum
+from django.db.models.functions import Coalesce
 from freight_platform.audit import actor_identity, audit_action, audited, set_audit_resource
 from freight_platform.authentication import BearerAuthentication
 from freight_platform.errors import PlatformError
@@ -12,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .ledger import create_hold, get_or_create_wallet, topup_wallet
-from .models import Hold, Settlement
+from .models import Account, Hold, LedgerEntry, Settlement
 from .serializers import (
     parse_create_hold_payload,
     parse_settlement_list_params,
@@ -20,6 +21,7 @@ from .serializers import (
     parse_uuid,
     serialize_hold,
     serialize_hold_read,
+    serialize_ledger_summary,
     serialize_settlement,
     serialize_topup,
     serialize_wallet,
@@ -182,3 +184,25 @@ class SettlementDetailView(APIView):
         if settlement is None:
             raise PlatformError("SETTLEMENT_NOT_FOUND", "Settlement not found", 404)
         return Response(serialize_settlement(settlement, role=role), status=200)
+
+
+class LedgerSummaryView(APIView):
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    renderer_classes = [JSONRenderer]
+
+    def get(self, request):
+        actor_id, role = actor_identity(request)
+        if actor_id is None or role != "FINANCE_OFFICER":
+            raise PlatformError("PERMISSION_DENIED", "Permission denied", 403)
+        account_count = Account.objects.count()
+        total_entries_minor = LedgerEntry.objects.aggregate(
+            total=Coalesce(Sum("amount_minor"), 0, output_field=BigIntegerField())
+        )["total"]
+        return Response(
+            serialize_ledger_summary(
+                account_count=account_count,
+                total_entries_minor=total_entries_minor,
+            ),
+            status=200,
+        )

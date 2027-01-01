@@ -107,6 +107,13 @@ def serialize_wallet(wallet: Account) -> dict:
     }
 
 
+def serialize_ledger_summary(*, account_count: int, total_entries_minor: int) -> dict:
+    return {
+        "accountCount": int(account_count),
+        "totalEntriesMinor": int(total_entries_minor),
+    }
+
+
 def _iso_utc(dt) -> str | None:
     if dt is None:
         return None

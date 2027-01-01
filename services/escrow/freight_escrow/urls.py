@@ -7,6 +7,7 @@ from freight_platform.lifecycle import SharedShutdownState
 from .views import (
     HoldCreateView,
     HoldDetailView,
+    LedgerSummaryView,
     SettlementDetailView,
     SettlementListView,
     WalletDetailView,
@@ -23,6 +24,11 @@ urlpatterns = [
         "api/v1/escrow/wallets/me/topups",
         WalletTopupView.as_view(),
         name="escrow-wallet-topups",
+    ),
+    path(
+        "api/v1/escrow/ledger/summary",
+        LedgerSummaryView.as_view(),
+        name="escrow-ledger-summary",
     ),
     path("api/v1/settlements", SettlementListView.as_view(), name="settlement-list"),
     path(
