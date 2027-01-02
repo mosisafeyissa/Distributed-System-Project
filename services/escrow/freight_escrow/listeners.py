@@ -33,11 +33,8 @@ def _listener_specs():
 def _allowed_internal_callers():
     raw = os.environ.get("ESCROW_INTERNAL_ALLOWED_CALLERS", "").strip()
     if not raw:
-        return None
-    callers = tuple(item.strip() for item in raw.split(",") if item.strip())
-    if not callers:
-        return None
-    return callers
+        return ()
+    return tuple(item.strip() for item in raw.split(",") if item.strip())
 
 
 def build_escrow_guards():

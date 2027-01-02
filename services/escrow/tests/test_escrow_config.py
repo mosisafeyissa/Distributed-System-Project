@@ -336,6 +336,88 @@ def test_escrow_listener_middleware_integration(monkeypatch, tmp_path):
             escrow_listener_middleware(view)
 
 
+def test_internal_allowed_callers_defaults_to_deny_all(monkeypatch, tmp_path):
+    _configure_escrow_env(monkeypatch, tmp_path)
+    import django
+    from django.conf import settings
+    from django.http import JsonResponse
+    from django.test import RequestFactory, override_settings
+    from freight_escrow.auth import build_verifiers
+    from freight_escrow.listeners import _allowed_internal_callers, escrow_listener_middleware
+    from freight_platform.listeners import INTERNAL_AUDIENCE, PUBLIC_AUDIENCE
+
+    if not settings.configured:
+        settings_mod = importlib.import_module("freight_escrow.settings")
+        settings.configure(
+            SECRET_KEY=settings_mod.SECRET_KEY,
+            ALLOWED_HOSTS=settings_mod.ALLOWED_HOSTS,
+            ROOT_URLCONF=settings_mod.ROOT_URLCONF,
+            INSTALLED_APPS=settings_mod.INSTALLED_APPS,
+            MIDDLEWARE=settings_mod.MIDDLEWARE,
+            DATABASES=settings_mod.DATABASES,
+        )
+        django.setup()
+
+    jwks_doc, sign = _generate_jwks_and_signers()
+    cache, pub_v, int_v = build_verifiers("https://auth.example.test/.well-known/jwks.json")
+    monkeypatch.setattr(cache, "fetch", lambda _: jwks_doc)
+
+    rf = RequestFactory()
+    called = []
+
+    def view(request):
+        called.append(request.path)
+        return JsonResponse({"ok": True}, status=200)
+
+    matching_token = sign("matching-service", "SERVICE", INTERNAL_AUDIENCE)
+    other_token = sign("other-service", "SERVICE", INTERNAL_AUDIENCE)
+    public_user_token = sign(str(uuid4()), "SHIPPER", PUBLIC_AUDIENCE)
+
+    with override_settings(
+        FREIGHT_TOKEN_VERIFIER=pub_v,
+        FREIGHT_INTERNAL_TOKEN_VERIFIER=int_v,
+    ):
+        monkeypatch.setenv("ESCROW_LISTENER_ROLE", "internal")
+
+        for env_value in (None, "", "   "):
+            if env_value is None:
+                monkeypatch.delenv("ESCROW_INTERNAL_ALLOWED_CALLERS", raising=False)
+            else:
+                monkeypatch.setenv("ESCROW_INTERNAL_ALLOWED_CALLERS", env_value)
+
+            assert _allowed_internal_callers() == ()
+            internal_mw = escrow_listener_middleware(view)
+            resp = internal_mw(
+                rf.get("/internal/v1/holds", HTTP_AUTHORIZATION=f"Bearer {matching_token}")
+            )
+            assert resp.status_code == 403
+            assert called == []
+
+        monkeypatch.setenv("ESCROW_INTERNAL_ALLOWED_CALLERS", "matching-service")
+        assert _allowed_internal_callers() == ("matching-service",)
+        internal_mw = escrow_listener_middleware(view)
+
+        assert (
+            internal_mw(
+                rf.get("/internal/v1/holds", HTTP_AUTHORIZATION=f"Bearer {matching_token}")
+            ).status_code
+            == 200
+        )
+        assert called == ["/internal/v1/holds"]
+        assert (
+            internal_mw(
+                rf.get("/internal/v1/holds", HTTP_AUTHORIZATION=f"Bearer {other_token}")
+            ).status_code
+            == 403
+        )
+        assert (
+            internal_mw(
+                rf.get("/internal/v1/holds", HTTP_AUTHORIZATION=f"Bearer {public_user_token}")
+            ).status_code
+            == 401
+        )
+
+
 def test_escrow_health_and_ready_endpoints(monkeypatch, tmp_path):
     _configure_escrow_env(monkeypatch, tmp_path)
     import django
