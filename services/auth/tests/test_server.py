@@ -23,6 +23,14 @@ def test_public_registration_is_scoped():
     assert sum("sensitive-default@file" in tag for tag in tags) == 1
 
 
+@pytest.mark.req("T12")
+def test_gateway_mode_registers_only_the_backend(monkeypatch):
+    monkeypatch.setenv("FREIGHT_GATEWAY_ROUTES", "1")
+    tags = server.registration("replica", "172.18.0.2")["Tags"]
+    assert "freight.auth" in tags and "traefik.enable=true" in tags
+    assert not any("routers." in tag for tag in tags)
+
+
 @pytest.mark.req("T04")
 def test_consul_recovery_and_shutdown(monkeypatch, tmp_path):
     calls = []

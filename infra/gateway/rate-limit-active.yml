@@ -1,0 +1,8 @@
+http:
+  middlewares:
+    token-limit:
+      chain:
+        middlewares: [sensitive-default]
+    sensitive-limit:
+      chain:
+        middlewares: [sensitive-user-default]

@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 
 from .models import RefreshToken, ServiceClient, User
 from .parsers import AuthJSONParser
+from .timing import stage
 from .tokens import SERVICE_SECONDS, access_token, issue, rotate, token_hash
 
 
@@ -63,7 +64,9 @@ class Token(TokenResponse):
         user = User.objects.filter(username=username).first()
         # Django performs a dummy hash for an unusable password, including unknown users.
         digest = user.password_hash if user else make_password(None)
-        if not check_password(password, digest) or not user.is_active:
+        with stage("password_verification"):
+            valid = check_password(password, digest)
+        if not valid or not user.is_active:
             raise PlatformError("INVALID_CREDENTIALS", "Invalid credentials", 401)
         if (
             not User.objects.select_for_update()
@@ -80,8 +83,10 @@ class Token(TokenResponse):
         secret = field(request, "secret", 1024)
         client = ServiceClient.objects.filter(pk=client_id).first()
         digest = client.secret_hash if client else make_password(None)
+        with stage("client_verification"):
+            valid = check_password(secret, digest)
         if (
-            not check_password(secret, digest)
+            not valid
             or not ServiceClient.objects.select_for_update()
             .filter(pk=client_id, is_active=True, secret_hash=digest)
             .exists()

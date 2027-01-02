@@ -1,7 +1,12 @@
 http:
   middlewares:
     sensitive-default:
-      rateLimit:
+      rateLimit: &limits
         average: 10
         period: 1m
         burst: 10
+    sensitive-user-default:
+      rateLimit:
+        <<: *limits
+        sourceCriterion:
+          requestHeaderName: X-User-Id

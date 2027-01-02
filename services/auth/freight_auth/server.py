@@ -29,9 +29,12 @@ def registration(hostname, address):
         "freight.auth",
         "traefik.enable=true",
         f"traefik.http.services.{SERVICE}.loadbalancer.server.port={PORT}",
-        "traefik.http.routers.auth-token.middlewares=sensitive-default@file",
     ]
-    for router, rule in ROUTES.items():
+    # T12 owns the complete routing table. Avoid lower-priority bypass routes.
+    routes = {} if os.getenv("FREIGHT_GATEWAY_ROUTES") == "1" else ROUTES
+    if routes:
+        tags.append("traefik.http.routers.auth-token.middlewares=sensitive-default@file")
+    for router, rule in routes.items():
         prefix = f"traefik.http.routers.{router}"
         tags.extend(
             [

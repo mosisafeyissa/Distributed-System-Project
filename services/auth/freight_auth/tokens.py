@@ -9,6 +9,7 @@ from freight_platform.errors import PlatformError
 
 from .keys import active_issuer
 from .models import RefreshToken, User
+from .timing import stage
 
 USER_SECONDS = 900
 SERVICE_SECONDS = 300
@@ -20,22 +21,24 @@ def token_hash(raw):
 
 
 def access_token(subject, role, audience, lifetime):
-    private_key, kid = active_issuer()
+    with stage("signing_key"):
+        private_key, kid = active_issuer()
     issued_at = int(timezone.now().timestamp())
-    access = jwt.encode(
-        {
-            "iss": "freight-auth",
-            "aud": audience,
-            "sub": subject,
-            "roles": [role],
-            "iat": issued_at,
-            "exp": issued_at + lifetime,
-            "jti": str(uuid4()),
-        },
-        private_key,
-        algorithm="RS256",
-        headers={"kid": kid},
-    )
+    with stage("signing"):
+        access = jwt.encode(
+            {
+                "iss": "freight-auth",
+                "aud": audience,
+                "sub": subject,
+                "roles": [role],
+                "iat": issued_at,
+                "exp": issued_at + lifetime,
+                "jti": str(uuid4()),
+            },
+            private_key,
+            algorithm="RS256",
+            headers={"kid": kid},
+        )
     return {"accessToken": access, "expiresIn": lifetime}
 
 

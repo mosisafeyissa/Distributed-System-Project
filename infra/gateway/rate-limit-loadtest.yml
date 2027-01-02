@@ -1,7 +1,12 @@
 http:
   middlewares:
     sensitive-loadtest:
-      rateLimit:
+      rateLimit: &limits
         average: 1000
         period: 1s
         burst: 1000
+    sensitive-user-loadtest:
+      rateLimit:
+        <<: *limits
+        sourceCriterion:
+          requestHeaderName: X-User-Id

@@ -24,6 +24,13 @@ from .registration import make_registrar
 from .verification import UserVerifier, invalid_token
 
 CORRELATION = "X-Correlation-Id"
+GATEWAY_ERRORS = {
+    404: ("NOT_FOUND", "Route not found"),
+    429: ("RATE_LIMITED", "Request limit exceeded"),
+    502: ("BAD_GATEWAY", "Upstream connection failed"),
+    503: ("SERVICE_UNAVAILABLE", "Service unavailable"),
+    504: ("GATEWAY_TIMEOUT", "Upstream response timed out"),
+}
 
 
 def correlation_id(request):
@@ -117,10 +124,22 @@ def create_app(config=None, *, keys=None, registrar=None):
         error = PlatformError("DELAYED", "Shipment tracking is temporarily unavailable", 503)
         return error_response(error, correlation_id(request), tracking="DELAYED")
 
+    async def correlate(request):
+        return Response(headers={CORRELATION: correlation_id(request)})
+
+    async def gateway_error(request):
+        status = request.path_params["status"]
+        if status not in GATEWAY_ERRORS:
+            status = 404
+        code, message = GATEWAY_ERRORS[status]
+        return error_response(PlatformError(code, message, status), correlation_id(request))
+
     return Starlette(
         lifespan=lifespan,
         routes=[
             Route("/verify", verify),
+            Route("/gateway/correlation", correlate),
+            Route("/gateway/error/{status:int}", gateway_error),
             Route("/health", health),
             Route("/ready", ready),
             Route("/metrics", metrics),

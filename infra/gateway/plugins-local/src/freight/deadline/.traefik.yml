@@ -1,0 +1,6 @@
+displayName: Freight request deadline
+type: middleware
+import: freight/deadline
+summary: Apply a shared deadline to gateway requests.
+testData:
+  milliseconds: 800

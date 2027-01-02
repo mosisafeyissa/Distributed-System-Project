@@ -1,0 +1,29 @@
+# T12 overlay after auth.yml. Keep the T03 lab and T05 demo overlays separate.
+services:
+  edge-auth:
+    environment:
+      FREIGHT_GATEWAY_ROUTES: "1"
+  auth-service:
+    environment:
+      FREIGHT_GATEWAY_ROUTES: "1"
+      FREIGHT_AUTH_TIMINGS: ${FREIGHT_AUTH_TIMINGS:-0}
+  traefik:
+    working_dir: /
+    command: !override
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls=true
+      - --entrypoints.verifier.address=127.0.0.1:8181
+      - --providers.consulcatalog.endpoint.address=consul:8500
+      - --providers.consulcatalog.exposedbydefault=false
+      - --providers.consulcatalog.constraints=Tag(`freight.auth`) || Tag(`freight.gateway`) || Tag(`freight.edge`)
+      - --providers.consulcatalog.defaultrule=Path(`/`) && !Path(`/`)
+      - --providers.consulcatalog.refreshinterval=1s
+      - --providers.consulcatalog.strictchecks=passing
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --experimental.localPlugins.deadline.moduleName=freight/deadline
+      - --serversTransport.forwardingTimeouts.responseHeaderTimeout=800ms
+      - --ping=true
+    volumes:
+      - ./gateway-routes.yml:/etc/traefik/dynamic/gateway-routes.yml:ro
+      - ../gateway/plugins-local:/plugins-local:ro

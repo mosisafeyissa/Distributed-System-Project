@@ -1,0 +1,192 @@
+http:
+  routers:
+    internal:
+      rule: Path(`/internal`) || PathPrefix(`/internal/`)
+      priority: 3000
+      entryPoints: &https [websecure]
+      service: noop@internal
+      middlewares: &missing [deadline, not-found]
+    unknown:
+      rule: PathPrefix(`/`)
+      priority: 1
+      entryPoints: *https
+      service: noop@internal
+      middlewares: *missing
+    token:
+      rule: Method(`POST`) && Path(`/api/v1/auth/token`)
+      priority: 2000
+      entryPoints: *https
+      service: auth-service@consulcatalog
+      middlewares: [deadline, public-headers, correlation, gateway-errors, token-limit, breaker]
+    refresh:
+      rule: Method(`POST`) && Path(`/api/v1/auth/refresh`)
+      priority: 2000
+      entryPoints: *https
+      service: auth-service@consulcatalog
+      middlewares: [deadline, public-headers, correlation, gateway-errors, breaker]
+    discovery:
+      rule: Method(`GET`) && (Path(`/.well-known/jwks.json`) || Path(`/.well-known/openid-configuration`))
+      priority: 2000
+      entryPoints: *https
+      service: auth-service@consulcatalog
+      middlewares: [deadline, public-headers, correlation, gateway-errors, breaker, retry-get]
+    award:
+      rule: Method(`POST`) && PathRegexp(`^/api/v1/loads/[^/]+/award$`)
+      priority: 2000
+      entryPoints: *https
+      service: matching-service@consulcatalog
+      middlewares: &sensitive [deadline, gateway-errors, verify-user, per-user, sensitive-limit, breaker]
+    holds:
+      rule: Method(`POST`) && Path(`/api/v1/escrow/holds`)
+      priority: 2000
+      entryPoints: *https
+      service: escrow-service@consulcatalog
+      middlewares: *sensitive
+    topups:
+      rule: Method(`POST`) && Path(`/api/v1/escrow/wallets/me/topups`)
+      priority: 2000
+      entryPoints: *https
+      service: escrow-service@consulcatalog
+      middlewares: *sensitive
+    resolve:
+      rule: Method(`POST`) && PathRegexp(`^/api/v1/settlements/[^/]+/resolve$`)
+      priority: 2000
+      entryPoints: *https
+      service: escrow-service@consulcatalog
+      middlewares: *sensitive
+    tracking:
+      rule: &tracking Method(`GET`) && PathRegexp(`^/api/v1/shipments/[^/]+$`)
+      priority: 2000
+      entryPoints: *https
+      service: shipment-event-service@consulcatalog
+      middlewares: [deadline, gateway-errors, verify-user, per-user, tracking-errors, breaker, retry-get]
+    tracking-offline:
+      rule: *tracking
+      priority: 1500
+      entryPoints: *https
+      service: gateway-errors
+      middlewares: [deadline, gateway-errors, verify-user, per-user, degraded-path]
+    auth-get:
+      rule: Method(`GET`) && PathRegexp(`^/api/v1/(auth|users|audit/auth)(/|$)`)
+      priority: 1000
+      entryPoints: *https
+      service: auth-service@consulcatalog
+      middlewares: &reads [deadline, gateway-errors, verify-user, per-user, breaker, retry-get]
+    auth-other:
+      rule: "!Method(`GET`) && PathRegexp(`^/api/v1/(auth|users|audit/auth)(/|$)`)"
+      priority: 1000
+      entryPoints: *https
+      service: auth-service@consulcatalog
+      middlewares: &writes [deadline, gateway-errors, verify-user, per-user, breaker]
+    matching-get:
+      rule: Method(`GET`) && PathRegexp(`^/api/v1/(loads|bids|audit/matching)(/|$)`)
+      priority: 1000
+      entryPoints: *https
+      service: matching-service@consulcatalog
+      middlewares: *reads
+    matching-other:
+      rule: "!Method(`GET`) && PathRegexp(`^/api/v1/(loads|bids|audit/matching)(/|$)`)"
+      priority: 1000
+      entryPoints: *https
+      service: matching-service@consulcatalog
+      middlewares: *writes
+    shipment-event-get:
+      rule: Method(`GET`) && PathRegexp(`^/api/v1/(shipments|audit/shipments)(/|$)`)
+      priority: 1000
+      entryPoints: *https
+      service: shipment-event-service@consulcatalog
+      middlewares: *reads
+    shipment-event-other:
+      rule: "!Method(`GET`) && PathRegexp(`^/api/v1/(shipments|audit/shipments)(/|$)`)"
+      priority: 1000
+      entryPoints: *https
+      service: shipment-event-service@consulcatalog
+      middlewares: *writes
+    escrow-get:
+      rule: Method(`GET`) && PathRegexp(`^/api/v1/(escrow|settlements|reconciliation|audit/escrow)(/|$)`)
+      priority: 1000
+      entryPoints: *https
+      service: escrow-service@consulcatalog
+      middlewares: *reads
+    escrow-other:
+      rule: "!Method(`GET`) && PathRegexp(`^/api/v1/(escrow|settlements|reconciliation|audit/escrow)(/|$)`)"
+      priority: 1000
+      entryPoints: *https
+      service: escrow-service@consulcatalog
+      middlewares: *writes
+  services:
+    gateway-errors:
+      loadBalancer:
+        serversTransport: verify
+        servers:
+          - url: http://127.0.0.1:8181
+  serversTransports:
+    verify:
+      forwardingTimeouts:
+        dialTimeout: 200ms
+        responseHeaderTimeout: 350ms
+  middlewares:
+    verify-user:
+      forwardAuth:
+        address: http://127.0.0.1:8181/verify
+        trustForwardHeader: false
+        authRequestHeaders: [Authorization, X-Correlation-Id]
+        authResponseHeaders: [X-User-Id, X-User-Roles, X-Correlation-Id]
+    deadline:
+      plugin:
+        deadline:
+          milliseconds: 800
+    not-found:
+      forwardAuth:
+        address: http://127.0.0.1:8181/gateway/error/404
+        trustForwardHeader: false
+        authRequestHeaders: [X-Correlation-Id]
+    public-headers:
+      headers:
+        customRequestHeaders:
+          X-User-Id: ""
+          X-User-Roles: ""
+    correlation:
+      forwardAuth:
+        address: http://127.0.0.1:8181/gateway/correlation
+        trustForwardHeader: false
+        authRequestHeaders: [X-Correlation-Id]
+        authResponseHeaders: [X-Correlation-Id]
+    gateway-errors:
+      errors:
+        status: ["429", "502", "504", "599"]
+        statusRewrites: {"599": "503"}
+        service: gateway-errors
+        query: /gateway/error/{status}
+        errorRequestHeaders: [X-Correlation-Id]
+    tracking-errors:
+      errors:
+        # Only errors received within the shared deadline can use this handler.
+        status: ["502", "504", "599"]
+        statusRewrites: {"502": "503", "504": "503", "599": "503"}
+        service: gateway-errors
+        query: /degraded/shipments/unavailable
+        errorRequestHeaders: [X-Correlation-Id]
+    degraded-path:
+      replacePathRegex:
+        regex: ^/api/v1/shipments/([^/]+)$
+        replacement: /degraded/shipments/${1}
+    breaker:
+      circuitBreaker:
+        expression: "ResponseCodeRatio(500, 600, 0, 600) > 0.5"
+        checkPeriod: 100ms
+        fallbackDuration: 3s
+        recoveryDuration: 1s
+        responseCode: 599
+    retry-get:
+      retry:
+        attempts: 2
+        status: ["502", "503"]
+        initialInterval: 10ms
+    per-user:
+      rateLimit:
+        average: 1000
+        period: 1s
+        burst: 1000
+        sourceCriterion:
+          requestHeaderName: X-User-Id
