@@ -86,9 +86,24 @@ def main():
         )
         startup = time.monotonic() - start
         print(f"Startup {startup:.2f}s", flush=True)
+        monitoring = ROOT / "tests/integration/test_monitoring.py"
+        integration_tests = sorted(
+            path
+            for path in (ROOT / "tests/integration").glob("test_*.py")
+            if path != monitoring
+        )
         with (evidence / "tests.txt").open("w") as log:
             result = subprocess.run(
-                [sys.executable, "-m", "pytest", "-q", "-s", "--tb=short", "tests/integration"],
+                [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    "-q",
+                    "-s",
+                    "--tb=short",
+                    str(monitoring),
+                    *(str(path) for path in integration_tests),
+                ],
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 timeout=600 - (time.monotonic() - start),
