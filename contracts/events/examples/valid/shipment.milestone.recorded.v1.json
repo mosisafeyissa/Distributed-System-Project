@@ -1,0 +1,17 @@
+{
+  "eventId": "11111111-1111-4111-8111-111111111103",
+  "type": "shipment.milestone.recorded",
+  "version": 1,
+  "occurredAt": "2026-12-14T11:00:00Z",
+  "correlationId": "corr-milestone-0001",
+  "producer": "shipment-event",
+  "data": {
+    "shipmentId": "77777777-7777-4777-8777-777777777701",
+    "loadId": "22222222-2222-4222-8222-222222222201",
+    "eventId": "88888888-8888-4888-8888-888888888801",
+    "stream": "TRANSPORT",
+    "sequenceNo": 1,
+    "type": "LOADED",
+    "occurredAt": "2026-12-14T10:59:55Z"
+  }
+}

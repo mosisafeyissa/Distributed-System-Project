@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freight.local/contracts/events/delivery.confirmed.v1.json",
+  "title": "delivery.confirmed v1",
+  "description": "Published by Shipment-event to exchange shipment.events when delivery is confirmed by shipper or timeout (LLD v0.2 §6.4, §6.5, §8.1). Timeout events use UUID v5 eventId = uuid5(shipmentId, 'confirmed-timeout').",
+  "allOf": [
+    { "$ref": "envelope.v1.json" }
+  ],
+  "properties": {
+    "type": {
+      "const": "delivery.confirmed"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shipmentId",
+        "loadId",
+        "awardId",
+        "confirmedBy",
+        "confirmedAt"
+      ],
+      "properties": {
+        "shipmentId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "loadId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "awardId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "confirmedBy": {
+          "type": "string",
+          "enum": ["SHIPPER", "TIMEOUT"]
+        },
+        "confirmedAt": { "$ref": "envelope.v1.json#/$defs/utcTimestamp" }
+      }
+    }
+  }
+}

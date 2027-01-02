@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freight.local/contracts/events/escrow.refunded.v1.json",
+  "title": "escrow.refunded v1",
+  "description": "Published by Escrow to exchange escrow.events when a hold is refunded (LLD v0.2 §7.2, §7.5, §8.1).",
+  "allOf": [
+    { "$ref": "envelope.v1.json" }
+  ],
+  "properties": {
+    "type": {
+      "const": "escrow.refunded"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "loadId",
+        "holdId",
+        "reason",
+        "amountMinor"
+      ],
+      "properties": {
+        "loadId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "holdId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "reason": {
+          "type": "string",
+          "enum": ["LOAD_CANCELLED", "HOLD_EXPIRED", "DELIVERY_FAILED", "MANUAL_REFUND"]
+        },
+        "amountMinor": { "$ref": "envelope.v1.json#/$defs/positiveMinor" }
+      }
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freight.local/contracts/events/delivery.disputed.v1.json",
+  "title": "delivery.disputed v1",
+  "description": "Published by Shipment-event to exchange shipment.events when a shipper opens a delivery dispute (LLD v0.2 §6.1, §6.4, §8.1). Reason is free text; credential heuristics are enforced at runtime in events.py.",
+  "allOf": [
+    { "$ref": "envelope.v1.json" }
+  ],
+  "properties": {
+    "type": {
+      "const": "delivery.disputed"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shipmentId",
+        "loadId",
+        "awardId",
+        "openedBy",
+        "reason"
+      ],
+      "properties": {
+        "shipmentId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "loadId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "awardId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "openedBy": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "reason": { "$ref": "envelope.v1.json#/$defs/nonBlankString" }
+      }
+    }
+  }
+}

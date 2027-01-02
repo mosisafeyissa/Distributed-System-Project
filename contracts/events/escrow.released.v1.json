@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freight.local/contracts/events/escrow.released.v1.json",
+  "title": "escrow.released v1",
+  "description": "Published by Escrow to exchange escrow.events when a settlement is released (LLD v0.2 §7.5, §8.1).",
+  "allOf": [
+    { "$ref": "envelope.v1.json" }
+  ],
+  "properties": {
+    "type": {
+      "const": "escrow.released"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "loadId",
+        "settlementId",
+        "holdId",
+        "paidOwnerMinor",
+        "paidBrokerMinor",
+        "remainderMinor"
+      ],
+      "properties": {
+        "loadId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "settlementId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "holdId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "paidOwnerMinor": { "$ref": "envelope.v1.json#/$defs/nonNegativeMinor" },
+        "paidBrokerMinor": { "$ref": "envelope.v1.json#/$defs/nonNegativeMinor" },
+        "remainderMinor": { "$ref": "envelope.v1.json#/$defs/nonNegativeMinor" }
+      }
+    }
+  }
+}
