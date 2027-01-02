@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freight.local/contracts/events/delivery.failed.v1.json",
+  "title": "delivery.failed v1",
+  "description": "Published by Shipment-event to exchange shipment.events when delivery fails (LLD v0.2 §6.1, §6.4, §8.1).",
+  "allOf": [
+    { "$ref": "envelope.v1.json" }
+  ],
+  "properties": {
+    "type": {
+      "const": "delivery.failed"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shipmentId",
+        "loadId",
+        "awardId",
+        "reason"
+      ],
+      "properties": {
+        "shipmentId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "loadId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "awardId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "reason": {
+          "type": "string",
+          "enum": ["NO_SHOW", "CANCELLED", "SLA_EXPIRED"]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freight.local/contracts/events/shipment.milestone.recorded.v1.json",
+  "title": "shipment.milestone.recorded v1",
+  "description": "Published by Shipment-event to exchange shipment.events when a milestone is recorded (LLD v0.2 §6.1, §6.4, §8.1).",
+  "allOf": [
+    { "$ref": "envelope.v1.json" }
+  ],
+  "properties": {
+    "type": {
+      "const": "shipment.milestone.recorded"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shipmentId",
+        "loadId",
+        "eventId",
+        "stream",
+        "sequenceNo",
+        "type",
+        "occurredAt"
+      ],
+      "properties": {
+        "shipmentId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "loadId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "eventId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "stream": {
+          "type": "string",
+          "enum": ["TRANSPORT", "CUSTOMS"]
+        },
+        "sequenceNo": { "$ref": "envelope.v1.json#/$defs/sequenceNo" },
+        "type": {
+          "type": "string",
+          "enum": [
+            "LOADED",
+            "CHECKPOINT",
+            "ARRIVED",
+            "DELIVERED",
+            "CUSTOMS_CLEARED",
+            "CUSTOMS_HOLD"
+          ]
+        },
+        "occurredAt": { "$ref": "envelope.v1.json#/$defs/utcTimestamp" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "stream": { "const": "CUSTOMS" } },
+            "required": ["stream"]
+          },
+          "then": {
+            "properties": {
+              "type": { "enum": ["CUSTOMS_CLEARED", "CUSTOMS_HOLD"] }
+            }
+          },
+          "else": {
+            "properties": {
+              "type": { "enum": ["LOADED", "CHECKPOINT", "ARRIVED", "DELIVERED"] }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

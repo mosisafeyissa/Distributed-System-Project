@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freight.local/contracts/events/envelope.v1.json",
+  "title": "Freight Domain Event Envelope v1",
+  "description": "Shared v1 event envelope (LLD v0.2 §8.1). Runtime-only credential heuristics and str.isprintable() checks on producer live in libs/platform/freight_platform/events.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "type",
+    "version",
+    "occurredAt",
+    "correlationId",
+    "producer",
+    "data"
+  ],
+  "properties": {
+    "eventId": {
+      "$ref": "#/$defs/uuid",
+      "description": "Unique event identifier. Primary keys are UUID v4; deterministic timer events (delivery.confirmed timeout) use UUID v5 (LLD v0.2 §6.5)."
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+(?![\\s\\S])",
+      "description": "Event name in domain.verb past-tense form (LLD v0.2 §8.1)."
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Envelope and payload schema version."
+    },
+    "occurredAt": {
+      "$ref": "#/$defs/utcTimestamp",
+      "description": "Event occurrence timestamp in UTC ISO 8601 format."
+    },
+    "correlationId": {
+      "$ref": "#/$defs/correlationId",
+      "description": "Correlation identifier propagated from X-Correlation-Id (LLD v0.2 §2.2)."
+    },
+    "producer": {
+      "$ref": "#/$defs/producer",
+      "description": "Producing service name (no fixed enum or max length imposed by LLD v0.2 §8.1)."
+    },
+    "data": {
+      "type": "object",
+      "description": "Event-specific payload validated by the matching <type>.v1.json schema."
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?![\\s\\S])"
+    },
+    "nullableUuid": {
+      "anyOf": [
+        { "$ref": "#/$defs/uuid" },
+        { "type": "null" }
+      ]
+    },
+    "utcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-]00:00)(?![\\s\\S])"
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[\\x20-\\x7E]+(?![\\s\\S])"
+    },
+    "producer": {
+      "type": "string",
+      "minLength": 1
+    },
+    "nonNegativeMinor": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9223372036854775807
+    },
+    "positiveMinor": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "sequenceNo": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "nonBlankString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
+  }
+}

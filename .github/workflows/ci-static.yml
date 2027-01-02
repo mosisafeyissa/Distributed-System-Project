@@ -102,3 +102,15 @@ jobs:
             exit 0
           fi
           npx --yes @redocly/cli@1.25.0 lint "${specs[@]}"
+
+  event-schema-validate:
+    name: Event schema validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install './libs/platform[django]' 'jsonschema[format]>=4.18,<5' 'pytest>=8,<9'
+      - run: python -m pytest -q tests/contracts/test_event_schemas.py

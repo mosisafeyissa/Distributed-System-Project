@@ -1,0 +1,13 @@
+{
+  "eventId": "11111111-1111-4111-8111-111111111109",
+  "type": "reconciliation.mismatch",
+  "version": 1,
+  "occurredAt": "2026-12-15T17:00:00Z",
+  "correlationId": "corr-reconciliation-mismatch-0001",
+  "producer": "escrow",
+  "data": {
+    "mismatchId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    "kind": "BALANCE_DRIFT",
+    "settlementId": null
+  }
+}

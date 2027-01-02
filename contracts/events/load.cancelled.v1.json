@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freight.local/contracts/events/load.cancelled.v1.json",
+  "title": "load.cancelled v1",
+  "description": "Published by Matching to exchange matching.events when an open load is cancelled (LLD v0.2 §5.4, §8.1).",
+  "allOf": [
+    { "$ref": "envelope.v1.json" }
+  ],
+  "properties": {
+    "type": {
+      "const": "load.cancelled"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "loadId",
+        "shipperId",
+        "reason"
+      ],
+      "properties": {
+        "loadId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "shipperId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "reason": {
+          "type": "string",
+          "enum": ["SHIPPER", "HOLD_EXPIRED"]
+        }
+      }
+    }
+  }
+}

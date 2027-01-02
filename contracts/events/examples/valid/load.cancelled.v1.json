@@ -1,0 +1,13 @@
+{
+  "eventId": "11111111-1111-4111-8111-111111111102",
+  "type": "load.cancelled",
+  "version": 1,
+  "occurredAt": "2026-12-14T10:35:00Z",
+  "correlationId": "corr-load-cancelled-0001",
+  "producer": "matching",
+  "data": {
+    "loadId": "22222222-2222-4222-8222-222222222202",
+    "shipperId": "55555555-5555-4555-8555-555555555502",
+    "reason": "SHIPPER"
+  }
+}

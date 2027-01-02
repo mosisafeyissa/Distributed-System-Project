@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freight.local/contracts/events/reconciliation.mismatch.v1.json",
+  "title": "reconciliation.mismatch v1",
+  "description": "Published by Escrow to exchange escrow.events when reconciliation detects a mismatch (LLD v0.2 §7.2, §7.5, §8.1). Intentionally has no queue binding.",
+  "allOf": [
+    { "$ref": "envelope.v1.json" }
+  ],
+  "properties": {
+    "type": {
+      "const": "reconciliation.mismatch"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mismatchId",
+        "kind",
+        "settlementId"
+      ],
+      "properties": {
+        "mismatchId": { "$ref": "envelope.v1.json#/$defs/uuid" },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "UNBALANCED_TXN",
+            "BALANCE_DRIFT",
+            "STATE_WITHOUT_ENTRIES",
+            "ENTRIES_WITHOUT_STATE",
+            "EVENT_NOT_PUBLISHED",
+            "HOLD_MISSING_AT_MATCH",
+            "CONFLICTING_DECISION"
+          ]
+        },
+        "settlementId": { "$ref": "envelope.v1.json#/$defs/nullableUuid" }
+      }
+    }
+  }
+}
