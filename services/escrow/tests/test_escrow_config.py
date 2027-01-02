@@ -486,3 +486,198 @@ def test_escrow_config_rejects_bad_port(monkeypatch):
     monkeypatch.setenv("ESCROW_DB_PORT", "invalid")
     with pytest.raises(ImproperlyConfigured, match="ESCROW_DB_PORT"):
         database_port()
+
+
+def test_escrow_server_registration_and_role_validation(monkeypatch):
+    from django.core.exceptions import ImproperlyConfigured
+    from freight_escrow.server import listener_role_from_env, registration
+    from freight_platform.config import PlatformSettings
+
+    monkeypatch.setenv("INFRA_CONSUL_URL", "http://consul:8500")
+    monkeypatch.setenv("INFRA_RABBITMQ_HOST", "rabbitmq")
+    monkeypatch.setenv("INFRA_REDIS_HOST", "redis")
+    platform_settings = PlatformSettings.load()
+
+    monkeypatch.delenv("ESCROW_LISTENER_ROLE", raising=False)
+    assert listener_role_from_env() == "public"
+
+    monkeypatch.setenv("ESCROW_LISTENER_ROLE", "internal")
+    assert listener_role_from_env() == "internal"
+
+    monkeypatch.setenv("ESCROW_LISTENER_ROLE", "bogus")
+    with pytest.raises(ImproperlyConfigured):
+        listener_role_from_env()
+
+    pub_record = registration("public", "escrow-1", "10.0.0.10", platform_settings)
+    assert pub_record["Name"] == "escrow"
+    assert pub_record["ID"] == "escrow-escrow-1"
+    assert pub_record["Port"] == 8000
+    assert pub_record["Check"]["HTTP"] == "http://10.0.0.10:8000/ready"
+    assert "traefik.enable=true" in pub_record["Tags"]
+    assert "freight.escrow" in pub_record["Tags"]
+
+    int_record = registration("internal", "escrow-1", "10.0.0.11", platform_settings)
+    assert int_record["Name"] == "escrow-internal"
+    assert int_record["ID"] == "escrow-internal-escrow-1"
+    assert int_record["Port"] == 9000
+    assert int_record["Check"]["HTTP"] == "http://10.0.0.11:9000/ready"
+    assert int_record["Tags"] == []
+
+    with pytest.raises(ImproperlyConfigured):
+        registration("invalid", "escrow-1", "10.0.0.10", platform_settings)
+
+
+def test_escrow_server_supervise_handles_stop_and_process_exit(tmp_path):
+    from threading import Event
+
+    from freight_escrow.server import supervise
+    from freight_platform.lifecycle import SharedShutdownState
+
+    class FakeRegistrar:
+        def __init__(self):
+            self.started = False
+            self.stopped = False
+            self.deregister_calls = []
+
+        def start(self):
+            self.started = True
+
+        def stop(self, *, deregister: bool = True, join_timeout: float = 5.0):
+            self.stopped = True
+            self.deregister_calls.append(deregister)
+            return {}
+
+    class FakeProcess:
+        def __init__(self):
+            self.returncode = None
+            self.terminated = False
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.terminated = True
+            self.returncode = 0
+
+        def wait(self, timeout=None):
+            self.returncode = 0
+            return 0
+
+    registrar = FakeRegistrar()
+    flag = tmp_path / "shutdown"
+    shutdown = SharedShutdownState(flag)
+    process = FakeProcess()
+    stop = Event()
+    stop.set()
+
+    rc = supervise(registrar, shutdown, process, stop)
+    assert rc == 0
+    assert registrar.started is True
+    assert registrar.stopped is True
+    assert registrar.deregister_calls == [True]
+    assert shutdown.is_shutting_down is True
+    assert process.terminated is True
+
+
+def test_escrow_server_supervise_handles_unexpected_gunicorn_exit(tmp_path):
+    from threading import Event
+
+    from freight_escrow.server import supervise
+    from freight_platform.lifecycle import SharedShutdownState
+
+    class FakeRegistrar:
+        def __init__(self):
+            self.started = False
+            self.stopped = False
+            self.deregister_calls = []
+
+        def start(self):
+            self.started = True
+
+        def stop(self, *, deregister: bool = True, join_timeout: float = 5.0):
+            self.stopped = True
+            self.deregister_calls.append(deregister)
+            return {}
+
+    class FakeProcess:
+        def __init__(self):
+            self.returncode = 1
+            self.terminated = False
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+    registrar = FakeRegistrar()
+    shutdown = SharedShutdownState(tmp_path / "shutdown")
+    process = FakeProcess()
+    stop = Event()
+
+    rc = supervise(registrar, shutdown, process, stop)
+    assert rc == 1
+    assert registrar.started is True
+    assert registrar.stopped is True
+    assert registrar.deregister_calls == [True]
+    assert process.terminated is False
+
+
+def test_escrow_server_supervise_kills_process_on_wait_timeout(tmp_path):
+    import subprocess
+    from threading import Event
+
+    from freight_escrow.server import supervise
+    from freight_platform.lifecycle import SharedShutdownState
+
+    class FakeRegistrar:
+        def __init__(self):
+            self.started = False
+            self.stopped = False
+            self.deregister_calls = []
+
+        def start(self):
+            self.started = True
+
+        def stop(self, *, deregister: bool = True, join_timeout: float = 5.0):
+            self.stopped = True
+            self.deregister_calls.append(deregister)
+            return {}
+
+    class FakeProcess:
+        def __init__(self):
+            self.returncode = None
+            self.terminated = False
+            self.killed = False
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.terminated = True
+
+        def kill(self):
+            self.killed = True
+            self.returncode = -9
+
+        def wait(self, timeout=None):
+            if not self.killed:
+                raise subprocess.TimeoutExpired(cmd="gunicorn", timeout=timeout)
+            return self.returncode
+
+    registrar = FakeRegistrar()
+    shutdown = SharedShutdownState(tmp_path / "shutdown")
+    process = FakeProcess()
+    stop = Event()
+    stop.set()
+
+    rc = supervise(registrar, shutdown, process, stop)
+    assert rc == -9
+    assert registrar.started is True
+    assert registrar.stopped is True
+    assert registrar.deregister_calls == [True]
+    assert process.terminated is True
+    assert process.killed is True
