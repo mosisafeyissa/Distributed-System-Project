@@ -110,18 +110,202 @@ def in_network(code, stdin=None):
     return json.loads(compose("exec", "-T", "stub", "python", "-c", code, stdin=stdin))
 
 
+def _format_consul_diagnostics(snapshot):
+    lines = []
+    for name in ("stub", "stub-internal"):
+        entries = snapshot.get(name, [])
+        lines.append(f"{name} ({len(entries)} registered):")
+        if not entries:
+            lines.append("  <none>")
+            continue
+        for entry in entries:
+            service = entry.get("Service", {})
+            checks = [
+                f"{check.get('CheckID', '?')}={check.get('Status', '?')}"
+                for check in entry.get("Checks", [])
+            ]
+            lines.append(
+                f"  id={service.get('ID')} address={service.get('Address')} "
+                f"port={service.get('Port')} tags={service.get('Tags')} "
+                f"checks=[{', '.join(checks)}]"
+            )
+    return "\n".join(lines)
+
+
+def wait_for_consul_services(
+    fetch_passing,
+    fetch_snapshot,
+    *,
+    expected=3,
+    timeout=45.0,
+    interval=0.5,
+):
+    """Poll Consul until exactly ``expected`` public and internal instances pass checks.
+
+    ``timeout`` is approximate because each poll call uses its own subprocess/HTTP timeout.
+    """
+    deadline = time.monotonic() + timeout
+    last_public = []
+    last_internal = []
+    last_error = None
+    while True:
+        try:
+            public, internal = fetch_passing()
+            last_public, last_internal = public, internal
+            last_error = None
+            if len(public) == expected and len(internal) == expected:
+                return public, internal
+        # OSError covers urllib URLError/HTTPError, ConnectionError, and TimeoutError.
+        except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+            last_error = exc
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(interval)
+    details = [
+        f"Timed out after ~{timeout:.1f}s waiting for exactly {expected} passing stub and "
+        f"{expected} passing stub-internal Consul registrations "
+        f"(last passing counts: stub={len(last_public)}, stub-internal={len(last_internal)})"
+    ]
+    if last_error is not None:
+        details.append(f"Last error: {last_error}")
+    try:
+        details.append(_format_consul_diagnostics(fetch_snapshot()))
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        details.append(f"Failed to fetch Consul diagnostics: {exc}")
+    pytest.fail("\n".join(details))
+
+
+def test_wait_for_consul_services_polls_until_converged():
+    attempts = [
+        ([], []),
+        ([{"ID": "stub-1"}], [{"ID": "stub-internal-1"}]),
+        (
+            [{"ID": f"stub-{i}"} for i in range(3)],
+            [{"ID": f"stub-internal-{i}"} for i in range(3)],
+        ),
+    ]
+    calls = 0
+
+    def fetch_passing():
+        nonlocal calls
+        result = attempts[calls]
+        calls += 1
+        return result
+
+    public, internal = wait_for_consul_services(
+        fetch_passing,
+        lambda: pytest.fail("snapshot should not be called on success"),
+        timeout=1.0,
+        interval=0.0,
+    )
+    assert calls == 3
+    assert len(public) == len(internal) == 3
+
+
+def test_wait_for_consul_services_reports_diagnostics_on_timeout():
+    snapshot = {
+        "stub": [
+            {
+                "Service": {
+                    "ID": "stub-a",
+                    "Address": "172.18.0.10",
+                    "Port": 8000,
+                    "Tags": ["traefik.enable=true"],
+                },
+                "Checks": [{"CheckID": "service:stub-a", "Status": "critical"}],
+            }
+        ],
+        "stub-internal": [],
+    }
+    with pytest.raises(pytest.fail.Exception) as exc_info:
+        wait_for_consul_services(
+            lambda: ([], []),
+            lambda: snapshot,
+            timeout=0.0,
+            interval=0.0,
+        )
+    message = str(exc_info.value)
+    assert "stub=0, stub-internal=0" in message
+    assert "id=stub-a" in message
+    assert "address=172.18.0.10" in message
+    assert "port=8000" in message
+    assert "tags=['traefik.enable=true']" in message
+    assert "service:stub-a=critical" in message
+    assert "stub-internal (0 registered):" in message
+
+
+def test_wait_for_consul_services_retries_transient_errors():
+    calls = 0
+
+    def fetch_passing():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("connection refused")
+        return (
+            [{"ID": f"stub-{i}"} for i in range(3)],
+            [{"ID": f"stub-internal-{i}"} for i in range(3)],
+        )
+
+    public, internal = wait_for_consul_services(
+        fetch_passing,
+        lambda: pytest.fail("snapshot should not be called on success"),
+        timeout=1.0,
+        interval=0.0,
+    )
+    assert calls == 2
+    assert len(public) == len(internal) == 3
+
+
+def test_wait_for_consul_services_does_not_swallow_value_error():
+    def fetch_passing():
+        raise ValueError("unexpected unpack error")
+
+    with pytest.raises(ValueError, match="unexpected unpack error"):
+        wait_for_consul_services(
+            fetch_passing,
+            lambda: pytest.fail("snapshot should not be called on programming error"),
+            timeout=1.0,
+            interval=0.0,
+        )
+
+
 @LIVE
 @pytest.mark.req("LLD-8.6")
 def test_consul_and_gateway():
-    registrations = in_network("""
+    def fetch_passing():
+        return in_network("""
 import json
-from urllib.error import HTTPError
 from urllib.request import urlopen
 def passing(name):
     url = f"http://consul:8500/v1/health/service/{name}?passing=true"
     return [item["Service"] for item in json.load(urlopen(url, timeout=3))]
-internal = passing("stub-internal")
-for service in internal:
+print(json.dumps([passing("stub"), passing("stub-internal")]))
+""")
+
+    def fetch_snapshot():
+        return in_network("""
+import json
+from urllib.request import urlopen
+def entries(name):
+    url = f"http://consul:8500/v1/health/service/{name}"
+    return json.load(urlopen(url, timeout=3))
+print(json.dumps({"stub": entries("stub"), "stub-internal": entries("stub-internal")}))
+""")
+
+    public, internal = wait_for_consul_services(fetch_passing, fetch_snapshot)
+    assert len(public) == len(internal) == 3
+    compose(
+        "exec",
+        "-T",
+        "stub",
+        "python",
+        "-c",
+        """
+import json, sys
+from urllib.error import HTTPError
+from urllib.request import urlopen
+for service in json.load(sys.stdin):
     ready = json.load(urlopen(f"http://{service['Address']}:9000/ready", timeout=3))
     assert ready["status"] == "ready"
     assert ready["VERSION"] and ready["CONFIG_VERSION"] and ready["instance"]
@@ -138,10 +322,9 @@ except HTTPError as error:
     assert "X-User-Roles" not in error.headers and error.headers["X-Correlation-Id"]
 else:
     raise AssertionError("edge-auth accepted an unauthenticated request")
-print(json.dumps([passing("stub"), internal]))
-""")
-    public, internal = registrations
-    assert len(public) == len(internal) == 3
+""",
+        stdin=json.dumps(internal),
+    )
     assert {s["Address"] for s in public} == {s["Address"] for s in internal}
     assert all(s["Port"] == 8000 and "traefik.enable=true" in s["Tags"] for s in public)
     assert all(s["Port"] == 9000 and not s["Tags"] for s in internal)
