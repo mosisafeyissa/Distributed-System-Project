@@ -7,6 +7,7 @@ from freight_platform.lifecycle import SharedShutdownState
 from .views import (
     HoldCreateView,
     HoldDetailView,
+    InternalHoldLookupView,
     LedgerSummaryView,
     SettlementDetailView,
     SettlementListView,
@@ -35,5 +36,10 @@ urlpatterns = [
         "api/v1/settlements/<str:settlement_id>",
         SettlementDetailView.as_view(),
         name="settlement-detail",
+    ),
+    path(
+        "internal/v1/holds",
+        InternalHoldLookupView.as_view(),
+        name="internal-holds",
     ),
 ]

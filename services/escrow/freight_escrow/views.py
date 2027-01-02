@@ -6,6 +6,7 @@ from freight_platform.audit import actor_identity, audit_action, audited, set_au
 from freight_platform.authentication import BearerAuthentication
 from freight_platform.errors import PlatformError
 from freight_platform.idempotency import idempotent
+from freight_platform.listeners import INTERNAL_AUDIENCE
 from freight_platform.pagination import paginate
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
@@ -13,6 +14,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .ledger import create_hold, get_or_create_wallet, topup_wallet
+from .listeners import _allowed_internal_callers
 from .models import Account, Hold, LedgerEntry, Settlement
 from .serializers import (
     parse_create_hold_payload,
@@ -206,3 +208,29 @@ class LedgerSummaryView(APIView):
             ),
             status=200,
         )
+
+
+class InternalHoldLookupView(APIView):
+    authentication_classes = []
+    permission_classes = []
+    renderer_classes = [JSONRenderer]
+
+    def get(self, request):
+        raw_request = getattr(request, "_request", request)
+        claims = getattr(raw_request, "token_claims", None)
+        if not isinstance(claims, dict) or claims.get("aud") != INTERNAL_AUDIENCE:
+            raise PlatformError("INVALID_TOKEN", "Invalid access token", 401)
+        if (
+            claims.get("roles") != ["SERVICE"]
+            or claims.get("sub") not in _allowed_internal_callers()
+        ):
+            raise PlatformError(
+                "FORBIDDEN",
+                "Caller is not authorized for this internal operation",
+                403,
+            )
+        load_id = parse_uuid(request.query_params.get("loadId"), "loadId")
+        hold = Hold.objects.filter(load_id=load_id).first()
+        if hold is None:
+            raise PlatformError("HOLD_NOT_FOUND", "Hold not found", 404)
+        return Response(serialize_hold_read(hold), status=200)
